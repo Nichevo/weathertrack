@@ -119,6 +119,11 @@ class DetailWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val snapshot = load(context)
+        // The hourly background pull can run late (Doze, battery saver), so a redraw that finds an old
+        // forecast asks for a fresh one for this place. It redraws the widget when it lands.
+        if (snapshot == null || System.currentTimeMillis() - snapshot.fetchedAtMs > WidgetCatchUpWorker.STALE_MS) {
+            runCatching { WidgetCatchUpWorker.enqueue(context) }
+        }
         provideContent { WidgetContent(snapshot) }
     }
 
@@ -253,10 +258,10 @@ private fun NowRow(s: WidgetSnapshot) {
         Column(horizontalAlignment = Alignment.End) {
             Text(s.placeName, style = text(13, bold = true), maxLines = 1)
             val uvNow = s.forecast.hourly.firstOrNull { it.time + 3600 > s.nowEpoch }?.uvIndex
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("UV ${Format.uv(uvNow)} · ", style = text(11, Palette.faint), maxLines = 1)
-                Text(Format.time(s.fetchedAtMs / 1000, s.zone), style = text(11, bold = true), maxLines = 1)
-            }
+            // The bold time is a live clock. The forecast's download time sits before it, marked "upd",
+            // so an old forecast shows as old instead of passing for the time now.
+            val updated = Format.time(s.fetchedAtMs / 1000, s.zone).substringBefore(" ")
+            ClockLine("UV ${Format.uv(uvNow)} · upd $updated · ", s.zone)
             s.clock?.let { (name, zone) -> SecondClock(name, zone) }
         }
     }
@@ -371,6 +376,18 @@ private fun SecondClock(name: String, zone: ZoneId) {
         setTextViewText(R.id.second_clock_name, name)
         setString(R.id.second_clock_time, "setTimeZone", zone.id)
         setTextViewText(R.id.second_clock_offset, "$offset · ")
+    }
+    androidx.glance.appwidget.AndroidRemoteViews(views)
+}
+
+/** A faint lead-in followed by a live clock (a TextClock, so it keeps time between updates). */
+@Composable
+private fun ClockLine(lead: String, zone: ZoneId) {
+    val context = androidx.glance.LocalContext.current
+    val views = android.widget.RemoteViews(context.packageName, R.layout.widget_second_clock).apply {
+        setTextViewText(R.id.second_clock_offset, lead)
+        setTextViewText(R.id.second_clock_name, "")
+        setString(R.id.second_clock_time, "setTimeZone", zone.id)
     }
     androidx.glance.appwidget.AndroidRemoteViews(views)
 }
