@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The second clock on the 4x2 widget, e.g. "−5h · Jingzhou 3:55pm". It ends in the time so it lines up
+<!-- A clock line on the 4x2 widget: the second clock, e.g. "−5h · Jingzhou 3:55pm", and the local
+     clock line above it, e.g. "UV 2 · upd 5:35 · 7:03 PM" (with the name left empty). It ends in the time so it lines up
      with the line above. A TextClock keeps ticking without the app waking up. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="wrap_content"

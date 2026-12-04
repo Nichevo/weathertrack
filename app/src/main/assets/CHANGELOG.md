@@ -2,6 +2,11 @@
 
 Each release adds a section at the top. The app shows the one matching the installed version.
 
+## 1.9 · Widget clock
+- The 4x2 widget's time under the place name is now a live clock, like the second clock below it. Before, it was the time the forecast was downloaded, with no label, so it looked like a clock that had stopped.
+- The download time is still there, marked "upd" (for example "UV 2 · upd 5:35 · 7:03 PM"), so you can see how fresh the forecast is.
+- When the widget redraws and finds a forecast more than 45 minutes old, it now asks for a fresh one for your place straight away instead of waiting for the next hourly pull, which the phone can hold back when it's idle or the battery is low.
+
 ## 1.8 · Time zones map
 - New Time zones layer on the map, under World in the layer menu. Each zone is coloured by its offset from UTC, with its local time, city and offset written on it.
 - Your place's zone is outlined in blue. Tap anywhere to see that zone's clock: the time there, its offset, how far ahead or behind you it is, and when daylight saving next starts or ends.
