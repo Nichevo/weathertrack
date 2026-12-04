@@ -2,6 +2,11 @@
 
 Each release adds a section at the top. The app shows the one matching the installed version.
 
+## 1.10 · Weather scenes on the widget
+- The 4x2 widget's background now shows the weather: clear sky with sun glow, hot day (28° or more), partly cloudy, overcast, sunrise or sunset glow, clear night with moon and stars, cloudy night, rain by day and by night, fog, snow and thunderstorm.
+- Night and the sunrise/sunset glow follow today's sun times, so they switch on time even between forecast downloads. The glow shows within 45 minutes of sunrise or sunset when it's clear or partly cloudy.
+- The scenes are built into the app, so nothing extra is downloaded. Each has a soft shadow behind the text so it stays easy to read.
+
 ## 1.9 · Widget clock
 - The 4x2 widget's time under the place name is now a live clock, like the second clock below it. Before, it was the time the forecast was downloaded, with no label, so it looked like a clock that had stopped.
 - The download time is still there, marked "upd" (for example "UV 2 · upd 5:35 · 7:03 PM"), so you can see how fresh the forecast is.

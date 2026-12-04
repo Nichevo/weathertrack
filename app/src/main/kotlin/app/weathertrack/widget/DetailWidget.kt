@@ -44,6 +44,7 @@ import app.weathertrack.core.jacket.Verdict
 import app.weathertrack.core.model.DayPoint
 import app.weathertrack.core.model.Forecast
 import app.weathertrack.core.model.HourPoint
+import app.weathertrack.core.model.Sky
 import app.weathertrack.core.model.WeatherCodes
 import app.weathertrack.core.walk.WalkForecast
 import app.weathertrack.core.walk.WalkPlanner
@@ -163,14 +164,8 @@ private fun text(size: Int, color: Color = Palette.text, bold: Boolean = false) 
 @Composable
 private fun WidgetContent(s: WidgetSnapshot?) {
     val c = s?.forecast?.current
-    val bg = when {
-        c == null -> R.drawable.widget_bg_day
-        WeatherCodes.isWet(c.weatherCode) -> R.drawable.widget_bg_wet
-        c.isDay == false -> R.drawable.widget_bg_night
-        else -> R.drawable.widget_bg_day
-    }
     val root = GlanceModifier.fillMaxSize()
-        .background(ImageProvider(bg))
+        .background(ImageProvider(skyDrawable(s)), contentScale = androidx.glance.layout.ContentScale.Crop)
         .cornerRadius(24.dp)
         .padding(horizontal = 14.dp, vertical = 8.dp)
         // Tapping opens the rain report pop-up, which also has a button through to the app.
@@ -378,6 +373,27 @@ private fun SecondClock(name: String, zone: ZoneId) {
         setTextViewText(R.id.second_clock_offset, "$offset · ")
     }
     androidx.glance.appwidget.AndroidRemoteViews(views)
+}
+
+/** The background picture for the weather now (drawn by tools/widget_skies). */
+private fun skyDrawable(s: WidgetSnapshot?): Int {
+    val c = s?.forecast?.current ?: return R.drawable.widget_sky_clear_day
+    val today = Instant.ofEpochSecond(s.nowEpoch).atZone(s.zone).toLocalDate().toString()
+    val day = s.forecast.daily.firstOrNull { it.date == today }
+    return when (Sky.pick(c.weatherCode, c.temperature, s.nowEpoch, day?.sunrise, day?.sunset, c.isDay)) {
+        Sky.CLEAR_DAY -> R.drawable.widget_sky_clear_day
+        Sky.HOT_DAY -> R.drawable.widget_sky_hot_day
+        Sky.PARTLY_DAY -> R.drawable.widget_sky_partly_day
+        Sky.OVERCAST_DAY -> R.drawable.widget_sky_overcast_day
+        Sky.GOLDEN -> R.drawable.widget_sky_golden
+        Sky.CLEAR_NIGHT -> R.drawable.widget_sky_clear_night
+        Sky.CLOUDY_NIGHT -> R.drawable.widget_sky_cloudy_night
+        Sky.FOG -> R.drawable.widget_sky_fog
+        Sky.RAIN -> R.drawable.widget_sky_rain
+        Sky.RAIN_NIGHT -> R.drawable.widget_sky_rain_night
+        Sky.SNOW -> R.drawable.widget_sky_snow
+        Sky.STORM -> R.drawable.widget_sky_storm
+    }
 }
 
 /** A faint lead-in followed by a live clock (a TextClock, so it keeps time between updates). */
