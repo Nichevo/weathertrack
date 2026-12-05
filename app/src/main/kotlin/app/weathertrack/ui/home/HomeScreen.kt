@@ -123,6 +123,7 @@ fun HomeScreen(
                 item { NowRow(forecast, clock) }
                 item { CloudLines(forecast, zone) }
                 if (state.changes.isNotEmpty()) item { ChangeLines(state.changes, zone) }
+                item { DayChart(forecast, appSettings.walkWindows, zone) }
                 item { SectionTitle("Next hours") }
                 item { HourStrip(forecast, zone) }
                 // 2. The next days, then their likely ranges.
@@ -173,7 +174,7 @@ fun HomeScreen(
             }
             if (forecast != null) {
                 state.tides?.let { t -> state.place?.let { p -> item { TideCard(t, zone, p.latitude, p.longitude) } } }
-                item { OutdoorCard(forecast, state.air, skinType, zone, state.pollen) }
+                item { OutdoorCard(forecast, state.air, skinType, zone, state.pollen, appSettings.walkWindows) }
                 item { GardenCard(state.garden, forecast, app.weathertrack.core.outdoor.Shelter.of(appSettings.gardenShelter).label, zone) }
             }
             state.stored?.let { s ->

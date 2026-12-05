@@ -77,7 +77,10 @@ fun WarningsCard(warnings: List<Warning>, zone: ZoneId) {
 
 /** Sun, UV burn time, pavement, air quality and pollen: the small daily things. */
 @Composable
-fun OutdoorCard(f: Forecast, air: List<AirHour>, skinType: Int, zone: ZoneId, pollen: app.weathertrack.data.PollenView? = null) {
+fun OutdoorCard(
+    f: Forecast, air: List<AirHour>, skinType: Int, zone: ZoneId, pollen: app.weathertrack.data.PollenView? = null,
+    walks: List<app.weathertrack.core.walk.WalkWindow> = emptyList(),
+) {
     val now = System.currentTimeMillis() / 1000
     val today = LocalDate.now(zone)
     val todayDay = f.daily.firstOrNull { it.date == today.toString() }
@@ -105,6 +108,8 @@ fun OutdoorCard(f: Forecast, air: List<AirHour>, skinType: Int, zone: ZoneId, po
                 Line("UV", "peak ${Format.uv(uvMax)}" +
                     (burn?.let { ", burn in about $it min" } ?: "") +
                     (protect?.let { ". Cover up ${Format.time(it.first, zone)} to ${Format.time(it.second, zone)}" } ?: ""))
+                val curve = remember(f.hourly, today) { UvBurn.dayCurve(f.hourly, today, zone) }
+                UvCurve(curve, walks, today, zone)
             }
 
             // Hottest pavement in the next 12 hours.
