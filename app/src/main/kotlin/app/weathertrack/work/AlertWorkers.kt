@@ -21,6 +21,7 @@ import app.weathertrack.core.alerts.TriggerCalculator
 import app.weathertrack.core.alerts.TriggerKind
 import app.weathertrack.core.jacket.JacketCalculator
 import app.weathertrack.core.jacket.Verdict
+import app.weathertrack.core.kit.KitAdvisor
 import app.weathertrack.core.walk.WalkPlanner
 import app.weathertrack.core.walk.WalkRating
 import app.weathertrack.data.StoredForecast
@@ -268,7 +269,7 @@ class MorningWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             val zone = Format.zone(f.timezone)
             val now = System.currentTimeMillis() / 1000
             val day = JacketCalculator.evaluate(f.hourly, now, DAY_HOURS, emptyList(), s.jacketThresholds)
-            val kit = app.weathertrack.core.kit.KitAdvisor.evaluate(f.hourly, now, now + DAY_HOURS * 3600L, emptyList(), s.kitThresholds, s.skinType)
+            val kit = KitAdvisor.evaluate(f.hourly, now, now + DAY_HOURS * 3600L, emptyList(), s.kitThresholds, s.skinType)
             val heatCold = TriggerCalculator.evaluate(
                 f.hourly, emptyList(), now, s.triggerThresholds.copy(temperatureWindowHours = DAY_HOURS),
             ) { Format.time(it, zone) }.filter { it.kind != TriggerKind.RAIN_SOON }
