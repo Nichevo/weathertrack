@@ -54,7 +54,7 @@ private fun ratingColors(r: WalkRating): Pair<Color, Color> = when (r) {
 }
 
 @Composable
-fun WalkCard(w: WalkForecast, zone: ZoneId, nowEpoch: Long) {
+fun WalkCard(w: WalkForecast, zone: ZoneId, nowEpoch: Long, take: String? = null) {
     var expanded by remember { mutableStateOf(false) }
     val (bg, fg) = ratingColors(w.rating)
     Card(Modifier.fillMaxWidth().clickable { expanded = !expanded }) {
@@ -73,6 +73,7 @@ fun WalkCard(w: WalkForecast, zone: ZoneId, nowEpoch: Long) {
                 }
             }
             w.issues.forEach { Text("• ${it.text}") }
+            take?.let { Text(it, fontWeight = FontWeight.Medium) }
             w.bestHour?.let { Text("Best time: from ${Format.time(it, zone)}", fontWeight = FontWeight.Medium) }
             Text(
                 "Feels ${Format.range(w.feelsMin, w.feelsMax, Format::temp, " to ")} · rain ${Format.pct(w.rainChanceMax)} · " +

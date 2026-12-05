@@ -2,6 +2,9 @@
 
 What's coming, in order. Each release moves to What's new when it ships.
 
+## Next · The blend as the main forecast
+- Once the Overall page shows the blend holding up in an area for a few weeks, Today, the widgets and alerts switch to the blend for that area, with plain Open-Meteo kept for comparison.
+
 ## Release 4 · Our own radar nowcast
 - Rain 30 to 60 minutes ahead, worked out from recent radar frames.
 

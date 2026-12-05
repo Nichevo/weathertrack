@@ -5,6 +5,7 @@ import app.weathertrack.core.accuracy.ObsHour
 import app.weathertrack.core.accuracy.RainReport
 import app.weathertrack.core.model.Forecast
 import app.weathertrack.core.sources.BlendHour
+import app.weathertrack.core.sources.BlendScore
 import app.weathertrack.core.sources.DayScore
 import app.weathertrack.core.sources.Drift
 import app.weathertrack.core.sources.ForecastChange
@@ -48,6 +49,9 @@ data class SourceView(
     /** Each source's record and blend weights by how far ahead the forecast was made. */
     val leadScores: Map<Lead, List<SourceScore>> = emptyMap(),
     val leadWeights: Map<Lead, List<SourceWeight>> = emptyMap(),
+    /** How our blend did in each area over the last [OVERVIEW_DAYS] days, against the best single source and the plain forecast. */
+    val overview: List<app.weathertrack.core.sources.AreaHealth> = emptyList(),
+    val overviewDays: Int = 0,
 )
 
 /**
@@ -153,7 +157,21 @@ class SourceRepository(
         val leadWeights = Sources.leadWeights(keys, weights, leadScores)
 
         val today = LocalDate.now(zone)
-        val past = Sources.pastHours(issued, obs, MIN_LEAD_H.toInt(), MAX_LEAD_H.toInt())
+        // The blend scored as a source of its own, rebuilt day by day from weights known at the time.
+        val overviewFrom = today.minusDays(OVERVIEW_DAYS - 1)
+        val blendIssued = runCatching {
+            BlendScore.issued(issued, obs, reports, zone, overviewFrom, today, MIN_LEAD_H.toInt(), MAX_LEAD_H.toInt())
+        }.onFailure { Log.w("Sources", "Scoring the blend failed", it) }.getOrDefault(emptyList())
+        val overview = runCatching {
+            val fromEpoch = overviewFrom.atStartOfDay(zone).toEpochSecond()
+            val splitEpoch = today.minusDays(2).atStartOfDay(zone).toEpochSecond()
+            val recentIssued = issued.filter { it.time >= fromEpoch } + blendIssued
+            val all = Sources.scores(recentIssued, obs, reports, MIN_LEAD_H.toInt(), MAX_LEAD_H.toInt())
+            val last3 = Sources.scores(blendIssued.filter { it.time >= splitEpoch }, obs, reports.filter { it.time >= splitEpoch }, MIN_LEAD_H.toInt(), MAX_LEAD_H.toInt())
+            val before = Sources.scores(blendIssued.filter { it.time < splitEpoch }, obs, reports.filter { it.time < splitEpoch }, MIN_LEAD_H.toInt(), MAX_LEAD_H.toInt())
+            BlendScore.overview(all, last3.firstOrNull(), before.firstOrNull())
+        }.getOrDefault(emptyList())
+        val past = Sources.pastHours(issued + blendIssued, obs, MIN_LEAD_H.toInt(), MAX_LEAD_H.toInt())
         // Days near the edge of the hourly window may be partly cleared already, so only recent days are (re)written.
         val fresh = today.minusDays(SUMMARY_DAYS)
         runCatching {
@@ -174,6 +192,7 @@ class SourceRepository(
             days = stored.filter { !it.date.isBefore(weekStart) },
             weeks = Sources.weekly(stored.filter { it.date.isBefore(weekStart) }),
             leadScores = leadScores, leadWeights = leadWeights,
+            overview = overview, overviewDays = OVERVIEW_DAYS.toInt(),
         )
     }
 
@@ -209,6 +228,8 @@ class SourceRepository(
         private const val FORCE_MIN_S = 600L
         /** Days shown hour by hour and day by day; earlier ones are shown by week. */
         private const val RECENT_DAYS = 7L
+        /** Days the Sources overview judges the blend on. */
+        const val OVERVIEW_DAYS = 14L
         /** Days whose daily record is rewritten from the hourly rows (later observations can fill gaps). */
         private const val SUMMARY_DAYS = 50L
     }

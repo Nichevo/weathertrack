@@ -61,6 +61,8 @@ data class WidgetSnapshot(
     val zone: ZoneId,
     val nowEpoch: Long,
     val jacket: Verdict,
+    /** What to take, in a few words. */
+    val kitLabel: String = "",
     val triggers: List<Trigger>,
     val walk: WalkForecast?,
     /** e.g. "Low 5:42pm", the next tide turn; null away from the sea. */
@@ -137,13 +139,15 @@ class DetailWidget : GlanceAppWidget() {
         val zone = Format.zone(f.timezone)
         val now = System.currentTimeMillis() / 1000
         val cfg = container.settings.current
+        val kit = app.weathertrack.core.kit.KitAdvisor.evaluate(f.hourly, now, now + 3 * 3600L, f.quarterHourly, cfg.kitThresholds, cfg.skinType)
         return WidgetSnapshot(
             placeName = place.name,
             forecast = f,
             fetchedAtMs = stored.fetchedAtMs,
             zone = zone,
             nowEpoch = now,
-            jacket = JacketCalculator.evaluate(f.hourly, now, 3, f.quarterHourly, cfg.jacketThresholds).verdict,
+            jacket = kit.verdict,
+            kitLabel = kit.shortLabel,
             triggers = TriggerCalculator.evaluate(f.hourly, f.quarterHourly, now, cfg.triggerThresholds) { Format.hour(it, zone) },
             walk = WalkPlanner.upcoming(f.hourly, cfg.walkWindows, zone, now, cfg.walkThresholds, count = 1).firstOrNull(),
             tide = runCatching { container.extras.tides(place, "widget", container.settings.current.tidePort) }.getOrNull()
@@ -295,9 +299,9 @@ private fun HourCell(h: HourPoint, zone: ZoneId, modifier: GlanceModifier, compa
 private fun Badges(s: WidgetSnapshot) {
     Row(GlanceModifier.fillMaxWidth()) {
         val (jacketText, jacketBg, jacketFg) = when (s.jacket) {
-            Verdict.YES -> Triple("Jacket", Palette.amber, Palette.onAmber)
-            Verdict.MAYBE -> Triple("Maybe jacket", Color(0xFFFFE3A3), Palette.onAmber)
-            Verdict.NO -> Triple("No jacket", Palette.chip, Palette.text)
+            Verdict.YES -> Triple(s.kitLabel, Palette.amber, Palette.onAmber)
+            Verdict.MAYBE -> Triple(s.kitLabel, Color(0xFFFFE3A3), Palette.onAmber)
+            Verdict.NO -> Triple(s.kitLabel, Palette.chip, Palette.text)
         }
         Badge(jacketText, jacketBg, jacketFg)
         s.walk?.let { w ->

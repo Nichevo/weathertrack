@@ -159,6 +159,12 @@ object OpenMeteoUrls {
             "&daily=temperature_2m_max,precipitation_sum&models=${models.joinToString(",")}" +
             "&forecast_days=7&timezone=auto"
 
+    /** Rain and drying for the garden: the last [pastDays] days (best estimate) and the next week, by day. */
+    fun gardenDaily(latitude: Double, longitude: Double, pastDays: Int = 30): String =
+        FORECAST_BASE + "?latitude=${coord(latitude)}&longitude=${coord(longitude)}" +
+            "&daily=precipitation_sum,precipitation_probability_max,et0_fao_evapotranspiration" +
+            "&past_days=$pastDays&forecast_days=7&timezone=auto"
+
     fun geocode(query: String, count: Int = 10): String =
         GEOCODING_BASE + "?name=" + java.net.URLEncoder.encode(query, "UTF-8") +
             "&count=$count&language=en&format=json"

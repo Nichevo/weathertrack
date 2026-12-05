@@ -111,8 +111,9 @@ fun SettingsScreen(
                 { repo.update { it.copy(clockPlaceId = clockOptions[(clockIdx + 1) % clockOptions.size].first) } })
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
-            Section("Jacket call")
-            Note("The call is YES at these levels and MAYBE a little below them.")
+            Section("What to take")
+            Note("Rain jacket and umbrella follow the rain levels, windbreaker the gusts, warm jacket the feels-like. " +
+                "Each is a yes at these levels and a maybe a little below them. Hat and sunblock follow UV and your skin type (Outside).")
             Stepper("Rain chance", "${s.jacketRainChance}%", { repo.update { it.copy(jacketRainChance = (it.jacketRainChance - 5).coerceAtLeast(10)) } },
                 { repo.update { it.copy(jacketRainChance = (it.jacketRainChance + 5).coerceAtMost(95)) } })
             Stepper("Rain amount", String.format(Locale.US, "%.1f mm", s.jacketRainMm),
@@ -163,13 +164,13 @@ fun SettingsScreen(
 
             Section("Notifications")
             Toggle("Weather on lock screen", s.lockGlance) { on -> enableNotification(on) { it.copy(lockGlance = on) } }
-            Note("A quiet notification with now, the jacket call, rain and your next walk. It also has a Turn off button, " +
+            Note("A quiet notification with now, what to take, rain and your next walk. It also has a Turn off button, " +
                 "and you can add a \"Lock screen weather\" tile to the pull-down shade to switch it with one tap.")
             Note("For your selected place. Rain-soon checks run every 15 minutes while it is on.")
             Toggle("Rain soon", s.notifyRainSoon) { on -> enableNotification(on) { it.copy(notifyRainSoon = on) } }
             Toggle("Too hot", s.notifyHot) { on -> enableNotification(on) { it.copy(notifyHot = on) } }
             Toggle("Too cold", s.notifyCold) { on -> enableNotification(on) { it.copy(notifyCold = on) } }
-            Toggle("Morning jacket call", s.notifyMorning) { on -> enableNotification(on) { it.copy(notifyMorning = on) } }
+            Toggle("Morning what to take", s.notifyMorning) { on -> enableNotification(on) { it.copy(notifyMorning = on) } }
             Stepper("Morning time", s.morningTime.format(timeFmt), { repo.update { it.copy(morningTime = it.morningTime.minusMinutes(15)) } },
                 { repo.update { it.copy(morningTime = it.morningTime.plusMinutes(15)) } })
             Stepper("Quiet from", s.quietStart.format(timeFmt), { repo.update { it.copy(quietStart = it.quietStart.minusMinutes(30)) } },
@@ -187,6 +188,14 @@ fun SettingsScreen(
             Stepper("Skin type (UV burn time)", "${s.skinType} · ${skinNames[(s.skinType - 1).coerceIn(0, 5)]}",
                 { repo.update { it.copy(skinType = (it.skinType - 1).coerceAtLeast(1)) } },
                 { repo.update { it.copy(skinType = (it.skinType + 1).coerceAtMost(6)) } })
+            Stepper("Umbrella: too windy from gusts of", "${s.umbrellaMaxGust} km/h",
+                { repo.update { it.copy(umbrellaMaxGust = (it.umbrellaMaxGust - 5).coerceAtLeast(15)) } },
+                { repo.update { it.copy(umbrellaMaxGust = (it.umbrellaMaxGust + 5).coerceAtMost(70)) } })
+            val shelters = app.weathertrack.core.outdoor.Shelter.entries
+            val shelter = app.weathertrack.core.outdoor.Shelter.of(s.gardenShelter)
+            Stepper("Garden", shelter.label,
+                { repo.update { it.copy(gardenShelter = shelters[(shelter.ordinal - 1).coerceAtLeast(0)].key) } },
+                { repo.update { it.copy(gardenShelter = shelters[(shelter.ordinal + 1).coerceAtMost(shelters.size - 1)].key) } })
             Toggle("Cold night / frost alert (evening)", s.notifyColdNight) { on -> enableNotification(on) { it.copy(notifyColdNight = on) } }
             Stepper("Cold night: low at or below", "${s.coldNightTemp}°", { repo.update { it.copy(coldNightTemp = it.coldNightTemp - 1) } },
                 { repo.update { it.copy(coldNightTemp = it.coldNightTemp + 1) } })
@@ -233,7 +242,7 @@ private fun comfortNote(s: app.weathertrack.settings.AppSettings): String {
     if (learned.isEmpty()) return "Tap Chilly or Too warm on Today when you feel it. After ${app.weathertrack.core.comfort.Comfort.MIN_TAPS} taps of a kind " +
         "(from the last year) the app uses where you feel it in place of the settings above and the too-hot trigger."
     val what = "Your taps say: ${learned.joinToString(", ")}."
-    return if (s.learnComfort) "$what Used for the jacket call, the too-hot alert and walk ratings in place of the numbers set here."
+    return if (s.learnComfort) "$what Used for what to take, the too-hot alert and walk ratings in place of the numbers set here."
     else "$what Switched off, so the numbers set here are used."
 }
 

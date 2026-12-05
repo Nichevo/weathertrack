@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -261,6 +262,8 @@ private fun hoursLabel(l: Lead): String = when (l) {
 fun SourcesScreen(vm: SourcesViewModel = viewModel(factory = SourcesViewModel.Factory)) {
     val s by vm.state.collectAsStateWithLifecycle()
     var measure by remember { mutableStateOf(Measure.RAIN) }
+    // Opens on the overview: how the blend is doing in each area, at a glance.
+    var overview by remember { mutableStateOf(true) }
     var lead by remember { mutableStateOf<Lead?>(Lead.HALF_DAY) }
     var picked by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
@@ -271,9 +274,12 @@ fun SourcesScreen(vm: SourcesViewModel = viewModel(factory = SourcesViewModel.Fa
         if (s.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         // Pinned above the scroll: picks what every section shows.
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+            val n = Measure.entries.size + 1
+            SegmentedButton(selected = overview, onClick = { overview = true },
+                shape = SegmentedButtonDefaults.itemShape(0, n), icon = {}) { Text("Overall", maxLines = 1, softWrap = false) }
             Measure.entries.forEachIndexed { i, m ->
-                SegmentedButton(selected = measure == m, onClick = { measure = m },
-                    shape = SegmentedButtonDefaults.itemShape(i, Measure.entries.size)) { Text(m.label) }
+                SegmentedButton(selected = !overview && measure == m, onClick = { measure = m; overview = false },
+                    shape = SegmentedButtonDefaults.itemShape(i + 1, n), icon = {}) { Text(m.label, maxLines = 1, softWrap = false) }
             }
         }
         Column(
@@ -289,6 +295,10 @@ fun SourcesScreen(vm: SourcesViewModel = viewModel(factory = SourcesViewModel.Fa
             val now = System.currentTimeMillis() / 1000
             val win = remember(now / 3600, zone) { Windows(now, zone) }
             val source = picked ?: v.weights.maxByOrNull { weightOf(it, measure) }?.source
+            if (overview) {
+                OverviewSection(v) { m -> measure = m; overview = false }
+                return@Column
+            }
 
             Heading("Next 24 hours, side by side", top = false)
             Grid(v, zone, measure)
@@ -313,6 +323,79 @@ fun SourcesScreen(vm: SourcesViewModel = viewModel(factory = SourcesViewModel.Fa
             )
         }
     }
+}
+
+private fun healthColours(h: app.weathertrack.core.sources.Health): Pair<Color, Color> = when (h) {
+    app.weathertrack.core.sources.Health.GOOD -> Color(0xFF2E7D32) to Color(0xFFCDEBD3)
+    app.weathertrack.core.sources.Health.MIXED -> Color(0xFFF2A900) to Color(0xFFFFE3A3)
+    app.weathertrack.core.sources.Health.POOR -> Color(0xFFC62828) to Color(0xFFFFDAD6)
+    app.weathertrack.core.sources.Health.TOO_EARLY -> Color(0xFF9E9E9E) to Color(0xFFE0E0E0)
+}
+
+private fun missText(a: app.weathertrack.core.sources.Area, v: Double?): String = when {
+    v == null -> "–"
+    a == app.weathertrack.core.sources.Area.RAIN -> String.format(java.util.Locale.US, "%.3f", v)
+    a == app.weathertrack.core.sources.Area.TEMP -> String.format(java.util.Locale.US, "%.1f°", v)
+    a == app.weathertrack.core.sources.Area.WIND -> String.format(java.util.Locale.US, "%.1f km/h", v)
+    else -> "${v.roundToInt()} points"
+}
+
+/** One tile per area: is our blend at least as good as the best single source and the plain forecast? */
+@Composable
+private fun OverviewSection(v: SourceView, onOpen: (Measure) -> Unit) {
+    Heading("How our blend is doing", top = false)
+    Note("Our blend mixes every source, weighted by how each has done here. Each tile checks the blend's own past forecasts " +
+        "over the last ${v.overviewDays} days, rebuilt with only the weights it had at the time, against the best single source " +
+        "and the plain Open-Meteo forecast the main screens use.")
+    if (v.overview.isEmpty()) { Text("Builds up once forecast hours have passed and been checked."); return }
+    v.overview.forEach { a ->
+        val (bar, pill) = healthColours(a.health)
+        val m = Measure.entries.first { it.variable.name == a.area.name }
+        Card(Modifier.fillMaxWidth().clickable { onOpen(m) }) {
+            Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
+                Box(Modifier.width(8.dp).fillMaxHeight().background(bar))
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(a.area.label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.clip(RoundedCornerShape(10.dp)).background(pill).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                            Text(a.health.label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Ink)
+                        }
+                    }
+                    val what = if (a.area == app.weathertrack.core.sources.Area.RAIN) "rain-chance error" else "average miss"
+                    Text(
+                        if (a.health == app.weathertrack.core.sources.Health.TOO_EARLY) "Only ${a.hours} hours checked so far; needs a day or so."
+                        else "Blend $what ${missText(a.area, a.blend)}" +
+                            (a.bestSource?.let { " (best single: ${Sources.label(it)} ${missText(a.area, a.best)}" } ?: " (") +
+                            (a.main?.let { ", plain Open-Meteo ${missText(a.area, it)})" } ?: ")") + ".",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (a.area == app.weathertrack.core.sources.Area.RAIN) {
+                        val parts = listOfNotNull(
+                            a.wetDryRight?.let { "wet or dry right ${(it * 100).roundToInt()}% of hours" },
+                            a.reportsTotal.takeIf { it > 0 }?.let { "matched ${a.reportsRight} of $it of your reports" },
+                        )
+                        if (parts.isNotEmpty()) Text(parts.joinToString(", ").replaceFirstChar { it.uppercase() } + ".", style = MaterialTheme.typography.bodySmall)
+                    }
+                    a.trend?.let { t ->
+                        Text(when {
+                            t < 0 -> "▲ Better in the last 3 days than before"
+                            t > 0 -> "▼ Worse in the last 3 days than before"
+                            else -> "▬ About the same in the last 3 days"
+                        }, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (a.health == app.weathertrack.core.sources.Health.MIXED && a.bestSource != null)
+                        Text("${Sources.label(a.bestSource!!)} alone has done better; the weights shift toward it as its record grows.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (a.health == app.weathertrack.core.sources.Health.POOR)
+                        Text("The plain forecast has done better here lately, so treat this area of the blend with care.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+    Note("Green: the blend is at or near the best. Amber: one source on its own is clearly better. Red: worse than the plain forecast. " +
+        "Rain error is the rain-chance miss with wet and dry hours counted equally (0 is perfect, 0.25 a coin toss). Tap a tile for that area.")
 }
 
 @Composable
@@ -755,7 +838,7 @@ private fun PastSection(v: SourceView, zone: java.time.ZoneId, measure: Measure)
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         PastView.entries.forEach { FilterChip(selected = view == it, onClick = { view = it }, label = { Text(it.label) }) }
     }
-    val order = v.weights.map { it.source }
+    val order = listOf(app.weathertrack.core.sources.BlendScore.KEY) + v.weights.map { it.source }
     when (view) {
         PastView.HOURS -> PastHours(v.past, order, zone, measure)
         PastView.DAYS -> PeriodTable(v.days, order, measure, empty = "Days show here once a forecast hour has passed and been checked.") {

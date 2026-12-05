@@ -131,7 +131,7 @@ fun HomeScreen(
                 val spreadByDate = state.spread.associateBy { it.date }
                 items(forecast.daily) { d -> DayRow(d, bandFor(state.highBands, today, d.date), spreadByDate[d.date]) }
             }
-            // 3. What to do: jacket and walks.
+            // 3. What to do: what to take, and walks.
             item {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     listOf(3, 6).forEachIndexed { i, h ->
@@ -139,7 +139,7 @@ fun HomeScreen(
                             selected = state.windowHours == h,
                             onClick = { vm.setWindow(h) },
                             shape = SegmentedButtonDefaults.itemShape(i, 2),
-                        ) { Text("Jacket: next $h hours") }
+                        ) { Text("Next $h hours") }
                     }
                 }
             }
@@ -148,10 +148,11 @@ fun HomeScreen(
             }
             item {
                 val jacket = state.jacket
-                if (jacket == null) {
+                val kit = state.kit
+                if (jacket == null || kit == null) {
                     Text(if (state.loading) "Getting the forecast…" else "No forecast yet. Tap refresh to try again.")
                 } else {
-                    VerdictCard(jacket, zone, state.radar, state.myReport)
+                    KitCard(kit, rainNowText(jacket, state.radar, zone, state.myReport), state.windowHours, zone)
                 }
             }
             if (state.jacket != null) {
@@ -160,7 +161,7 @@ fun HomeScreen(
             if (state.walks.isNotEmpty()) {
                 item { SectionTitle("Walks") }
                 val nowEpoch = System.currentTimeMillis() / 1000
-                items(state.walks) { w -> WalkCard(w, zone, nowEpoch) }
+                items(state.walks) { w -> WalkCard(w, zone, nowEpoch, kitLine(state.walkKits[w.start], zone)) }
             }
             // 4. How sure, and everything else.
             if (state.jacket != null) {
@@ -173,6 +174,7 @@ fun HomeScreen(
             if (forecast != null) {
                 state.tides?.let { t -> state.place?.let { p -> item { TideCard(t, zone, p.latitude, p.longitude) } } }
                 item { OutdoorCard(forecast, state.air, skinType, zone, state.pollen) }
+                item { GardenCard(state.garden, forecast, app.weathertrack.core.outdoor.Shelter.of(appSettings.gardenShelter).label, zone) }
             }
             state.stored?.let { s ->
                 item {
@@ -297,7 +299,7 @@ private fun SureCard(state: HomeState, zone: ZoneId) {
                 )
             }
             trust?.jacket?.takeIf { it.decided > 0 }?.let { js ->
-                Text("Jacket call right on ${js.right} of ${js.decided} mornings lately (${Format.pct((js.share ?: 0.0) * 100)}).")
+                Text("Morning take-or-not call (rain, wind, cold) right on ${js.right} of ${js.decided} mornings lately (${Format.pct((js.share ?: 0.0) * 100)}).")
             }
             trust?.reports?.takeIf { it.reports > 0 }?.let { r ->
                 val parts = listOfNotNull(
@@ -341,61 +343,6 @@ private fun PlacePicker(state: HomeState, onSelect: (Long) -> Unit) {
                     onClick = { open = false; onSelect(p.id) },
                 )
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun VerdictCard(
-    j: JacketResult, zone: ZoneId, radar: app.weathertrack.core.map.RadarSpot?,
-    mine: app.weathertrack.core.accuracy.RainReport?,
-) {
-    val (bg, fg) = when (j.verdict) {
-        Verdict.YES -> JacketAmberContainer to OnJacketAmberContainer
-        Verdict.MAYBE -> JacketAmberContainer.copy(alpha = 0.55f) to OnJacketAmberContainer
-        Verdict.NO -> ClearBlueContainer to OnClearBlueContainer
-    }
-    val headline = when (j.verdict) {
-        Verdict.YES -> "Take a jacket"
-        Verdict.MAYBE -> "Maybe a jacket"
-        Verdict.NO -> "No jacket needed"
-    }
-    Card(colors = CardDefaults.cardColors(containerColor = bg, contentColor = fg), shape = RoundedCornerShape(28.dp)) {
-        Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(56.dp).clip(CircleShape)
-                        .background(if (j.verdict == Verdict.NO) Color(0xFF1E5AA8) else JacketAmber),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        when (j.verdict) { Verdict.YES -> "YES"; Verdict.MAYBE -> "?"; Verdict.NO -> "NO" },
-                        color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp,
-                    )
-                }
-                Spacer(Modifier.width(16.dp))
-                Column {
-                    Text(headline, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Until ${Format.time(j.windowEnd, zone)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            }
-            rainNowText(j, radar, zone, mine)?.let { Text(it, fontWeight = FontWeight.Medium) }
-            if (j.reasons.isEmpty()) {
-                Text("Dry, light winds and mild for the next ${j.windowHours} hours.")
-            } else {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    j.reasons.forEach { r -> AssistChip(onClick = {}, label = { Text(r.text) }) }
-                }
-            }
-            Text(
-                "Rain ${Format.pct(j.maxRainProbability)} max · ${Format.mm(j.totalRainMm)} · " +
-                    "gusts ${Format.kmh(j.maxGustKmh)} · feels ${Format.temp(j.minFeelsLike)} min",
-                style = MaterialTheme.typography.bodySmall,
-            )
         }
     }
 }

@@ -2,6 +2,17 @@
 
 Each release adds a section at the top. The app shows the one matching the installed version.
 
+## 1.11 · What to take, garden and blend check
+- The jacket card is now What to take: one headline for the most important thing, then six tiles for rain jacket, umbrella, windbreaker, warm jacket, hat and sunblock. Tap a tile to see why.
+- Umbrella or rain jacket: rain in light wind says either will do; once gusts reach 35 km/h (changeable in Settings) the umbrella tile turns red, "too windy", and the headline says "Rain jacket, not umbrella".
+- Windbreaker is for wind that makes it feel cool (it stays off for a warm breeze, or when a rain or warm jacket already keeps the wind out). Warm jacket follows the feels-like setting.
+- Hat and sunblock follow the UV index in daylight hours, with the times UV is 3 or more. Fair skin types get a "maybe" on sunblock from UV 2. Below about 4° the hat tile asks for a warm hat instead.
+- Each walk card has a Take: line for that walk's own hours, for example "Take: 🧥 rain jacket · 🧢 sun hat until 6:00 PM".
+- The lock-screen line, the 4x2 widget badge and the morning notification now use the same what-to-take call instead of "jacket yes/no". Forecast check's jacket score is now the "rain/wind/cold call" (whether any cover-up was needed), scored as before.
+- New Garden card: soil water left after the last weeks of rain and drying (FAO evapotranspiration from Open-Meteo, 30 days back and 7 ahead), days since useful rain, the next useful rain and whether it's enough, and when to water. Your Rain and Heavy reports count on days the model kept dry. Set how sheltered the garden is in Settings, Outside. The old one-line garden hint and the washing-drying line now live in this card.
+- Sources opens on a new Overall page: a tile each for rain, temperature, wind and cloud saying whether our blend is going well, mixed or struggling, against the best single source and the plain Open-Meteo forecast, over the last 14 days, with the 3-day trend.
+- The blend is now scored as a source of its own ("Our blend"), rebuilt day by day with only the weights it had at the time. It shows in the Sources past hours, days and weeks, and its daily record is kept with the others. This is the first step to making the blend the main forecast.
+
 ## 1.10 · Weather scenes on the widget
 - The 4x2 widget's background now shows the weather: clear sky with sun glow, hot day (28° or more), partly cloudy, overcast, sunrise or sunset glow, clear night with moon and stars, cloudy night, rain by day and by night, fog, snow and thunderstorm.
 - Night and the sunrise/sunset glow follow today's sun times, so they switch on time even between forecast downloads. The glow shows within 45 minutes of sunrise or sunset when it's clear or partly cloudy.

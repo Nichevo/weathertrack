@@ -9,6 +9,9 @@ import app.weathertrack.WeatherApp
 import app.weathertrack.core.alerts.Trigger
 import app.weathertrack.core.alerts.TriggerCalculator
 import app.weathertrack.core.jacket.JacketCalculator
+import app.weathertrack.core.kit.KitAdvisor
+import app.weathertrack.core.outdoor.Garden
+import app.weathertrack.core.outdoor.Shelter
 import app.weathertrack.core.util.runCatchingCancellable
 import app.weathertrack.core.walk.WalkForecast
 import app.weathertrack.core.walk.WalkPlanner
@@ -62,6 +65,14 @@ data class HomeState(
     val changes: List<app.weathertrack.core.sources.ForecastChange> = emptyList(),
     /** Our own pollen estimate for today and tomorrow. */
     val pollen: app.weathertrack.data.PollenView? = null,
+    /** What to take for the jacket window (rain jacket, umbrella, windbreaker, warm jacket, hat, sunblock). */
+    val kit: app.weathertrack.core.kit.Kit? = null,
+    /** What to take on each upcoming walk, by the walk's start time. */
+    val walkKits: Map<Long, app.weathertrack.core.kit.Kit> = emptyMap(),
+    /** Daily rain and drying for the garden, your rain reports by day, and the outlook worked out from them. */
+    val gardenDays: List<app.weathertrack.core.outdoor.GardenDay> = emptyList(),
+    val gardenReports: Map<java.time.LocalDate, app.weathertrack.core.accuracy.RainLevel> = emptyMap(),
+    val garden: app.weathertrack.core.outdoor.GardenOutlook? = null,
 )
 
 class HomeViewModel(
@@ -109,6 +120,8 @@ class HomeViewModel(
                     air = if (same) it.air else emptyList(), warnings = if (same) it.warnings else emptyList(),
                     highFan = if (same) it.highFan else emptyList(), lowFan = if (same) it.lowFan else emptyList(),
                     sources = if (same) it.sources else null,
+                    gardenDays = if (same) it.gardenDays else emptyList(), gardenReports = if (same) it.gardenReports else emptyMap(),
+                    garden = if (same) it.garden else null,
                     trust = if (same) it.trust else null, highBands = if (same) it.highBands else emptyMap(),
                 )
             }
@@ -195,6 +208,21 @@ class HomeViewModel(
         if (_state.value.place?.id == place.id) _state.update { it.copy(warnings = warnings) }
         val air = runCatchingCancellable { extras.air(place) }.getOrDefault(emptyList())
         if (_state.value.place?.id == place.id) _state.update { it.copy(air = air) }
+        loadGarden(place)
+    }
+
+    /** Rain and drying over the last month and next week, plus your Rain/Heavy reports, for the garden card. */
+    private suspend fun loadGarden(place: PlaceEntity) {
+        val days = runCatchingCancellable { extras.garden(place) }.getOrDefault(emptyList())
+        val zone = Format.zone(place.timezone)
+        val now = System.currentTimeMillis() / 1000
+        val reports = runCatchingCancellable { forecastCheck.reports(place.id, now - 31 * 86400L) }.getOrDefault(emptyList())
+            .filter { it.raining }
+            .groupBy { java.time.Instant.ofEpochSecond(it.time).atZone(zone).toLocalDate() }
+            .mapNotNull { (d, rs) -> rs.map { it.effectiveLevel ?: app.weathertrack.core.accuracy.RainLevel.RAIN }.maxOrNull()?.let { d to it } }
+            .toMap()
+        if (_state.value.place?.id == place.id) _state.update { it.copy(gardenDays = days, gardenReports = reports) }
+        recompute()
     }
 
     private suspend fun loadTrust(place: PlaceEntity) {
@@ -294,17 +322,26 @@ class HomeViewModel(
 
     private fun recompute() {
         val s = _state.value
-        val f = s.stored?.forecast ?: return _state.update { it.copy(jacket = null, triggers = emptyList(), walks = emptyList()) }
+        val f = s.stored?.forecast ?: return _state.update { it.copy(jacket = null, kit = null, walkKits = emptyMap(), triggers = emptyList(), walks = emptyList()) }
         val now = System.currentTimeMillis() / 1000
         val zone = Format.zone(f.timezone)
         val cfg = settings.current
+        val walks = WalkPlanner.upcoming(f.hourly, cfg.walkWindows, zone, now, cfg.walkThresholds, count = 3)
+        val today = java.time.LocalDate.now(zone)
         _state.update {
             it.copy(
+                kit = KitAdvisor.evaluate(f.hourly, now, now + s.windowHours * 3600L, f.quarterHourly, cfg.kitThresholds, cfg.skinType),
+                walkKits = walks.associate { w ->
+                    // A walk already under way counts from now; the nowcast only reaches about 8 hours.
+                    val from = maxOf(w.start, now)
+                    w.start to KitAdvisor.evaluate(f.hourly, from, w.end, f.quarterHourly, cfg.kitThresholds, cfg.skinType)
+                },
+                garden = Garden.outlook(it.gardenDays, today, Shelter.of(cfg.gardenShelter), it.gardenReports),
                 jacket = JacketCalculator.evaluate(f.hourly, now, s.windowHours, f.quarterHourly, cfg.jacketThresholds),
                 triggers = TriggerCalculator.evaluate(f.hourly, f.quarterHourly, now, cfg.triggerThresholds) { t ->
                     Format.time(t, zone)
                 },
-                walks = WalkPlanner.upcoming(f.hourly, cfg.walkWindows, zone, now, cfg.walkThresholds, count = 3),
+                walks = walks,
             )
         }
     }

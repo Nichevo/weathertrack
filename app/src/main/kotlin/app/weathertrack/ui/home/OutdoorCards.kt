@@ -27,8 +27,6 @@ import androidx.compose.ui.unit.dp
 import app.weathertrack.core.air.Air
 import app.weathertrack.core.air.AirHour
 import app.weathertrack.core.model.Forecast
-import app.weathertrack.core.outdoor.DryingDay
-import app.weathertrack.core.outdoor.Garden
 import app.weathertrack.core.outdoor.Pavement
 import app.weathertrack.core.outdoor.Sun
 import app.weathertrack.core.outdoor.UvBurn
@@ -77,7 +75,7 @@ fun WarningsCard(warnings: List<Warning>, zone: ZoneId) {
     }
 }
 
-/** Sun, UV burn time, air quality and pollen, washing and garden: the small daily things. */
+/** Sun, UV burn time, pavement, air quality and pollen: the small daily things. */
 @Composable
 fun OutdoorCard(f: Forecast, air: List<AirHour>, skinType: Int, zone: ZoneId, pollen: app.weathertrack.data.PollenView? = null) {
     val now = System.currentTimeMillis() / 1000
@@ -137,14 +135,9 @@ fun OutdoorCard(f: Forecast, air: List<AirHour>, skinType: Int, zone: ZoneId, po
                     if (d.level == app.weathertrack.core.pollen.PollenLevel.HIGH) MaterialTheme.colorScheme.error else null)
             }
 
-            // Washing and garden.
-            DryingDay.of(f.hourly, today, zone)?.let { d ->
-                Line("Washing", "${d.label} (${d.score}/10)" +
-                    (if (d.bestFrom != null && d.bestTo != null) ". Dry ${Format.time(d.bestFrom!!, zone)} to ${Format.time(d.bestTo!!, zone)}" else ""))
-            }
-            Garden.watering(f.daily, today)?.let { Line("Garden", it.text) }
+            // Washing and the garden have their own card below.
             if (air.isNotEmpty()) {
-                Text("Air quality: Copernicus CAMS via Open-Meteo. Pavement and drying are estimates.",
+                Text("Air quality: Copernicus CAMS via Open-Meteo. Pavement is an estimate.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

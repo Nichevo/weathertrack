@@ -118,7 +118,7 @@ fun ForecastCheckScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val j = s.jacket
                 StatCard(
-                    Modifier.weight(1f), "Jacket calls right",
+                    Modifier.weight(1f), "Rain/wind/cold calls right",
                     j?.share?.let { "${(it * 100).roundToInt()}%" } ?: "–",
                     when {
                         j == null || j.decided == 0 -> "Builds up from mornings this app stored"
@@ -199,9 +199,9 @@ fun ForecastCheckScreen(
                 }
             }
 
-            Section("Jacket call by how far ahead") {
+            Section("Rain/wind/cold call by how far ahead") {
                 Text(
-                    "Each day's 3-hour windows from 6 am to 9 pm, called from the forecast stored that many hours before " +
+                    "Whether any of rain jacket, windbreaker or warm jacket was needed (the cover-up items in What to take). Each day's 3-hour windows from 6 am to 9 pm, called from the forecast stored that many hours before " +
                         "and checked against what happened. A call that's right 3 hours out is more use than one right only an hour out.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -407,7 +407,7 @@ private val JUMPS = listOf(
     "Ranges" to "Next days: likely range",
     "Ranges held?" to "Do the ranges hold?",
     "Daily high" to "How far off the daily high was",
-    "Jacket" to "Jacket call by how far ahead",
+    "Calls" to "Rain/wind/cold call by how far ahead",
     "Links" to "How the weather links up here",
     "Pollen" to "Pollen estimate",
     "Settling" to "When forecasts settle",
