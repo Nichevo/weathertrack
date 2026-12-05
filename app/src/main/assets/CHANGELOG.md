@@ -2,6 +2,10 @@
 
 Each release adds a section at the top. The app shows the one matching the installed version.
 
+## 1.12 · UV through the day and wider walk times
+- Outside today has a UV curve for the day: coloured by band (low, moderate, high, very high, extreme), a dashed line at UV 3 where sun protection starts, your walk times shaded, and a line for now.
+- Walk times now default to 6 to 10 am and 4 to 9 pm, and saved walk times move to these once on update. You can still change them in Settings.
+
 ## 1.11 · What to take, garden and blend check
 - The jacket card is now What to take: one headline for the most important thing, then six tiles for rain jacket, umbrella, windbreaker, warm jacket, hat and sunblock. Tap a tile to see why.
 - Umbrella or rain jacket: rain in light wind says either will do; once gusts reach 35 km/h (changeable in Settings) the umbrella tile turns red, "too windy", and the headline says "Rain jacket, not umbrella".

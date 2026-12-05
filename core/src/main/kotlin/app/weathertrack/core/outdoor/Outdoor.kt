@@ -38,6 +38,19 @@ object UvBurn {
         return (med / (uv * 0.025 * 60)).roundToInt()
     }
 
+    /**
+     * UV through [date]: each hour from the one before UV first rises above zero to the one after it
+     * falls back, so the curve starts and ends on the ground. Empty when there is no UV that day.
+     */
+    fun dayCurve(hours: List<HourPoint>, date: LocalDate, zone: ZoneId): List<Pair<Long, Double>> {
+        val day = hours.filter { Instant.ofEpochSecond(it.time).atZone(zone).toLocalDate() == date && it.uvIndex != null }
+            .sortedBy { it.time }
+        val first = day.indexOfFirst { it.uvIndex!! > 0.05 }
+        if (first < 0) return emptyList()
+        val last = day.indexOfLast { it.uvIndex!! > 0.05 }
+        return day.subList((first - 1).coerceAtLeast(0), (last + 2).coerceAtMost(day.size)).map { it.time to it.uvIndex!! }
+    }
+
     /** First and last hour today with UV 3 or more (when sun protection is advised). */
     fun protectHours(hours: List<HourPoint>, date: LocalDate, zone: ZoneId): Pair<Long, Long>? {
         val today = hours.filter { Instant.ofEpochSecond(it.time).atZone(zone).toLocalDate() == date && (it.uvIndex ?: 0.0) >= 3 }

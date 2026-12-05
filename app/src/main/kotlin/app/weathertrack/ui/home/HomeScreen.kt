@@ -173,7 +173,7 @@ fun HomeScreen(
             }
             if (forecast != null) {
                 state.tides?.let { t -> state.place?.let { p -> item { TideCard(t, zone, p.latitude, p.longitude) } } }
-                item { OutdoorCard(forecast, state.air, skinType, zone, state.pollen) }
+                item { OutdoorCard(forecast, state.air, skinType, zone, state.pollen, appSettings.walkWindows) }
                 item { GardenCard(state.garden, forecast, app.weathertrack.core.outdoor.Shelter.of(appSettings.gardenShelter).label, zone) }
             }
             state.stored?.let { s ->

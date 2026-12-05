@@ -176,4 +176,16 @@ class KitGardenBlendTest {
         assertEquals(40.0, days[1].rainChance!!, 0.0)
         assertTrue(app.weathertrack.core.openmeteo.OpenMeteoUrls.gardenDaily(-36.8, 174.7).contains("past_days=30"))
     }
+
+    @Test fun uvDayCurveTrimsTheNight() {
+        val zone = ZoneId.of("UTC")
+        val d = LocalDate.of(2026, 1, 20)
+        val t0 = d.atStartOfDay(zone).toEpochSecond()
+        val hours = (0..23).map { h -> hour(0).copy(time = t0 + h * 3600L, uvIndex = if (h in 7..18) (6 - kotlin.math.abs(h - 13)).coerceAtLeast(1).toDouble() else 0.0) }
+        val c = app.weathertrack.core.outdoor.UvBurn.dayCurve(hours, d, zone)
+        assertEquals(t0 + 6 * 3600, c.first().first)
+        assertEquals(t0 + 19 * 3600, c.last().first)
+        assertEquals(6.0, c.maxOf { it.second }, 0.0)
+        assertTrue(app.weathertrack.core.outdoor.UvBurn.dayCurve(hours.map { it.copy(uvIndex = 0.0) }, d, zone).isEmpty())
+    }
 }

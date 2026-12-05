@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -235,4 +236,64 @@ private fun RainChart(g: GardenOutlook) {
             Text("+${nextN - 1} days", style = MaterialTheme.typography.labelSmall, color = c)
         }
     }
+}
+
+/** UV index bands as the WHO colours them: low, moderate, high, very high, extreme. */
+private val UV_BANDS = listOf(
+    0.0 to Color(0xFF4CAF50), 3.0 to Color(0xFFFBC02D), 6.0 to Color(0xFFEF6C00), 8.0 to Color(0xFFD32F2F), 11.0 to Color(0xFF7B1FA2),
+)
+
+private fun uvColour(v: Double): Color = UV_BANDS.last { v >= it.first }.second
+
+/**
+ * Today's UV through the day: the curve coloured by band, the 3 ("cover up") line, your walk
+ * windows shaded, and a marker for now.
+ */
+@Composable
+fun UvCurve(points: List<Pair<Long, Double>>, walks: List<app.weathertrack.core.walk.WalkWindow>, date: LocalDate, zone: ZoneId) {
+    if (points.size < 3) return
+    val start = points.first().first
+    val end = points.last().first
+    val top = maxOf(points.maxOf { it.second }, 8.0) + 1
+    val now = System.currentTimeMillis() / 1000
+    val label = MaterialTheme.colorScheme.onSurfaceVariant.let { android.graphics.Color.argb((it.alpha * 255).toInt(), (it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt()) }
+    val walkShade = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+    val nowColour = MaterialTheme.colorScheme.primary
+    Canvas(Modifier.fillMaxWidth().height(110.dp).padding(top = 4.dp)) {
+        val bottom = size.height - 14.dp.toPx()
+        fun x(t: Long) = ((t - start).toFloat() / (end - start)) * size.width
+        fun y(v: Double) = bottom - (v / top * bottom).toFloat()
+        // Walk windows behind everything.
+        walks.forEach { w ->
+            val a = date.atTime(w.start).atZone(zone).toEpochSecond().coerceIn(start, end)
+            val b = date.atTime(w.end).atZone(zone).toEpochSecond().coerceIn(start, end)
+            if (b > a) drawRect(walkShade, Offset(x(a), 0f), Size(x(b) - x(a), bottom))
+        }
+        // The "cover up" line at UV 3.
+        drawLine(Color(0xFFFBC02D), Offset(0f, y(3.0)), Offset(size.width, y(3.0)), strokeWidth = 1.dp.toPx(),
+            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+        // Bars under the curve, each coloured by its band, then the curve on top.
+        val step = x(points[1].first) - x(points[0].first)
+        points.forEach { (t, v) ->
+            if (v > 0.05) drawRect(uvColour(v).copy(alpha = 0.35f), Offset(x(t) - step / 2, y(v)), Size(step, bottom - y(v)))
+        }
+        points.zipWithNext().forEach { (p, q) ->
+            drawLine(uvColour(maxOf(p.second, q.second)), Offset(x(p.first), y(p.second)), Offset(x(q.first), y(q.second)), strokeWidth = 2.5.dp.toPx())
+        }
+        if (now in start..end) drawLine(nowColour, Offset(x(now), 0f), Offset(x(now), bottom), strokeWidth = 1.5.dp.toPx())
+        drawLine(Color.Gray, Offset(0f, bottom), Offset(size.width, bottom))
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = label; textSize = 10.dp.toPx(); textAlign = android.graphics.Paint.Align.CENTER
+        }
+        // Hour labels every 3 hours, and the peak value.
+        points.filter { java.time.Instant.ofEpochSecond(it.first).atZone(zone).hour % 3 == 0 }.forEach { (t, _) ->
+            drawContext.canvas.nativeCanvas.drawText(Format.hour(t, zone).replace(" ", "").lowercase(), x(t), size.height - 2.dp.toPx(), paint)
+        }
+        points.maxByOrNull { it.second }?.let { (t, v) ->
+            paint.textAlign = android.graphics.Paint.Align.CENTER
+            drawContext.canvas.nativeCanvas.drawText("UV ${v.roundToInt()}", x(t).coerceIn(14.dp.toPx(), size.width - 14.dp.toPx()), (y(v) - 4.dp.toPx()).coerceAtLeast(10.dp.toPx()), paint)
+        }
+    }
+    Text("Dashed line: UV 3, where sun protection starts. Shaded: your walk times. Line: now.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

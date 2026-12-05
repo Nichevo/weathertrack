@@ -32,10 +32,10 @@ data class AppSettings(
     // Background refresh of all saved places, in minutes.
     val refreshMinutes: Int = 60,
     // Walks: two regular windows, local time.
-    val walk1Start: LocalTime = LocalTime.of(7, 0),
-    val walk1End: LocalTime = LocalTime.of(9, 0),
-    val walk2Start: LocalTime = LocalTime.of(17, 0),
-    val walk2End: LocalTime = LocalTime.of(19, 0),
+    val walk1Start: LocalTime = LocalTime.of(6, 0),
+    val walk1End: LocalTime = LocalTime.of(10, 0),
+    val walk2Start: LocalTime = LocalTime.of(16, 0),
+    val walk2End: LocalTime = LocalTime.of(21, 0),
     val petHotFeelsLike: Int = 24,
     val notifyWalks: Boolean = false,
     val walkLeadMinutes: Int = 30,
@@ -114,7 +114,18 @@ data class AppSettings(
 }
 
 class SettingsRepository(context: Context) {
-    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE).also { p ->
+        // 1.12 widened the default walk windows (6–10 am, 4–9 pm). Move saved windows to them once;
+        // they can still be changed in Settings afterwards.
+        if (!p.getBoolean(WALKS_WIDENED, false)) {
+            val d = AppSettings()
+            p.edit()
+                .putString("walk1_start", d.walk1Start.toString()).putString("walk1_end", d.walk1End.toString())
+                .putString("walk2_start", d.walk2Start.toString()).putString("walk2_end", d.walk2End.toString())
+                .putBoolean(WALKS_WIDENED, true)
+                .apply()
+        }
+    }
     private val _settings = MutableStateFlow(read())
     val settings: StateFlow<AppSettings> = _settings
 
@@ -214,5 +225,9 @@ class SettingsRepository(context: Context) {
             .putFloat("learned_chilly", s.learnedChilly.toFloat())
             .putFloat("learned_warm", s.learnedWarm.toFloat())
             .apply()
+    }
+
+    private companion object {
+        const val WALKS_WIDENED = "walks_widened_1_12"
     }
 }
