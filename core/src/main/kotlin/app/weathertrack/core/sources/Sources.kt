@@ -178,7 +178,7 @@ object Sources {
 
     val ALL: List<Source> = listOf(MAIN) + MODELS + ENSEMBLES + METNO
 
-    fun label(key: String): String = ALL.firstOrNull { key(it) == key }?.label ?: key
+    fun label(key: String): String = if (key == BlendScore.KEY) "Our blend" else ALL.firstOrNull { key(it) == key }?.label ?: key
 
     const val WET_MM = 0.1
     /** Added to a report's rain-chance miss for each band a wet amount was off from the level you reported. */

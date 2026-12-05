@@ -21,6 +21,7 @@ import app.weathertrack.core.alerts.TriggerCalculator
 import app.weathertrack.core.alerts.TriggerKind
 import app.weathertrack.core.jacket.JacketCalculator
 import app.weathertrack.core.jacket.Verdict
+import app.weathertrack.core.kit.KitAdvisor
 import app.weathertrack.core.walk.WalkPlanner
 import app.weathertrack.core.walk.WalkRating
 import app.weathertrack.data.StoredForecast
@@ -256,7 +257,7 @@ private fun CoroutineWorker.walkHeadsUp(placeName: String, f: app.weathertrack.c
     }
 }
 
-/** Once a day at the chosen time: notifies only when a jacket (or heat/cold care) is needed today. */
+/** Once a day at the chosen time: notifies only when something is worth taking (or heat/cold care) today. */
 class MorningWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as WeatherApp
@@ -268,22 +269,20 @@ class MorningWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             val zone = Format.zone(f.timezone)
             val now = System.currentTimeMillis() / 1000
             val day = JacketCalculator.evaluate(f.hourly, now, DAY_HOURS, emptyList(), s.jacketThresholds)
+            val kit = KitAdvisor.evaluate(f.hourly, now, now + DAY_HOURS * 3600L, emptyList(), s.kitThresholds, s.skinType)
             val heatCold = TriggerCalculator.evaluate(
                 f.hourly, emptyList(), now, s.triggerThresholds.copy(temperatureWindowHours = DAY_HOURS),
             ) { Format.time(it, zone) }.filter { it.kind != TriggerKind.RAIN_SOON }
 
-            if (day.verdict == Verdict.NO && heatCold.isEmpty()) return Result.success()
-            val title = when (day.verdict) {
-                Verdict.YES -> "Take a jacket today"
-                Verdict.MAYBE -> "Maybe a jacket today"
-                Verdict.NO -> heatCold.first().text.substringBefore(':')
-            }
+            if (kit.verdict == Verdict.NO && heatCold.isEmpty()) return Result.success()
+            val title = if (kit.verdict != Verdict.NO) "${kit.headline} today" else heatCold.first().text.substringBefore(':')
             val peakRain = f.hourly
                 .filter { it.time + 3600 > now && it.time < now + DAY_HOURS * 3600L }
                 .maxByOrNull { it.precipitationProbability ?: 0.0 }
                 ?.takeIf { (it.precipitationProbability ?: 0.0) >= 20 }
             val lines = buildList {
-                addAll(day.reasons.map { it.text })
+                // Each item worth taking, with why (an umbrella that won't cope with the wind says so).
+                addAll(kit.calls.filter { (it.level != Verdict.NO) || it.blocked }.map { "${it.item.label}: ${it.why}" })
                 peakRain?.let { add("Wettest around ${Format.time(it.time, zone)}") }
                 addAll(heatCold.map { it.text })
                 addAll(morningSureness(app, place, f, now, day.maxRainProbability))

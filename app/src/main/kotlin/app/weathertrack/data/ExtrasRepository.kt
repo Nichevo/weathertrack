@@ -58,6 +58,14 @@ class ExtrasRepository(private val http: HttpFetcher, private val rawDao: RawPul
         return runCatching { Spread.of(OpenMeteoParser.parseModelSpread(body, OpenMeteoUrls.SPREAD_MODELS)) }.getOrDefault(emptyList())
     }
 
+    /** Daily rain, rain chance and drying (ET₀) for the last 30 days and the next week, for the garden. */
+    suspend fun garden(place: PlaceEntity, trigger: String = "app"): List<app.weathertrack.core.outdoor.GardenDay> {
+        val body = cachedOrFetch(place, ENDPOINT_GARDEN, GARDEN_MAX_AGE_MS, trigger) {
+            OpenMeteoUrls.gardenDaily(place.latitude, place.longitude)
+        } ?: return emptyList()
+        return runCatching { OpenMeteoParser.parseGardenDaily(body) }.getOrDefault(emptyList())
+    }
+
     /** Air quality (CAMS via Open-Meteo); pollen too when the place is in Europe. */
     suspend fun air(place: PlaceEntity, trigger: String = "app"): List<AirHour> {
         val pollen = OpenMeteoUrls.inEurope(place.latitude, place.longitude)
@@ -127,6 +135,8 @@ class ExtrasRepository(private val http: HttpFetcher, private val rawDao: RawPul
         /** A port's yearly table doesn't change. */
         private const val LINZ_MAX_AGE_MS = 30 * 86_400_000L
         const val ENDPOINT_SPREAD = "model_spread"
+        const val ENDPOINT_GARDEN = "garden_daily"
+        private const val GARDEN_MAX_AGE_MS = 3 * 3600_000L
         private const val TIDES_MAX_AGE_MS = 12 * 3600_000L
         private const val SPREAD_MAX_AGE_MS = 3 * 3600_000L
         const val ENDPOINT_AIR = "air_quality"

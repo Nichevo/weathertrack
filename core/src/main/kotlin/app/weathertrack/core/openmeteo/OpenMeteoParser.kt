@@ -321,6 +321,21 @@ object OpenMeteoParser {
         }
     }
 
+    /** Parses a [OpenMeteoUrls.gardenDaily] response. */
+    fun parseGardenDaily(body: String): List<app.weathertrack.core.outdoor.GardenDay> {
+        val root = json.parseToJsonElement(body).jsonObject
+        if ((root["error"] as? JsonPrimitive)?.contentOrNull == "true") throw ParseException(root.str("reason") ?: "API error")
+        val d = root.obj("daily") ?: return emptyList()
+        val dates = (d["time"] as? JsonArray)?.map { (it as? JsonPrimitive)?.contentOrNull } ?: return emptyList()
+        val rain = d.doubles("precipitation_sum")
+        val chance = d.doubles("precipitation_probability_max")
+        val et0 = d.doubles("et0_fao_evapotranspiration")
+        return dates.mapIndexedNotNull { i, date ->
+            date ?: return@mapIndexedNotNull null
+            app.weathertrack.core.outdoor.GardenDay(java.time.LocalDate.parse(date), rain.at(i), et0.at(i), chance.at(i))
+        }
+    }
+
     fun parseGeocoding(body: String): List<GeoPlace> {
         val root = json.parseToJsonElement(body).jsonObject
         val results = root["results"] as? JsonArray ?: return emptyList()

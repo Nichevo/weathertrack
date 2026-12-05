@@ -26,8 +26,8 @@ object Notifier {
             }
         )
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_MORNING, "Morning jacket call", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "A morning heads-up on days you need a jacket"
+            NotificationChannel(CHANNEL_MORNING, "Morning what to take", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "A morning heads-up on what to take today: rain jacket, umbrella, warm layer, hat or sunblock"
             }
         )
     }

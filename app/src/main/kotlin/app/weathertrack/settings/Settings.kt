@@ -49,6 +49,10 @@ data class AppSettings(
     val notifyWarnings: Boolean = false,
     /** Fitzpatrick skin type 1 (always burns) to 6, for UV burn time. */
     val skinType: Int = 2,
+    /** Gusts (km/h) from which an umbrella is no use. */
+    val umbrellaMaxGust: Int = 35,
+    /** How open the garden is: "open", "partly" or "sheltered" (see Shelter). */
+    val gardenShelter: String = "sheltered",
     // Weekly Dropbox backup (the app key and tokens live in their own private store).
     val backupWeekly: Boolean = false,
     /** Saved place whose local time shows on Today; -1 for none. */
@@ -94,6 +98,10 @@ data class AppSettings(
             feelsLikeYes = jacketFeels,
             feelsLikeMaybe = jacketFeels + 3,
         )
+
+    /** What-to-take thresholds: rain and cold follow the jacket settings so the two agree. */
+    val kitThresholds: app.weathertrack.core.kit.KitThresholds
+        get() = app.weathertrack.core.kit.KitThresholds(jacket = jacketThresholds, umbrellaMaxGust = umbrellaMaxGust.toDouble())
 
     val triggerThresholds: TriggerThresholds
         get() = TriggerThresholds(
@@ -151,6 +159,8 @@ class SettingsRepository(context: Context) {
             coldNightTemp = prefs.getInt("cold_night_temp", d.coldNightTemp),
             notifyWarnings = prefs.getBoolean("notify_warnings", d.notifyWarnings),
             skinType = prefs.getInt("skin_type", d.skinType),
+            umbrellaMaxGust = prefs.getInt("umbrella_max_gust", d.umbrellaMaxGust),
+            gardenShelter = prefs.getString("garden_shelter", d.gardenShelter) ?: d.gardenShelter,
             backupWeekly = prefs.getBoolean("backup_weekly", d.backupWeekly),
             clockPlaceId = prefs.getLong("clock_place_id", d.clockPlaceId),
             lockGlance = prefs.getBoolean("lock_glance", d.lockGlance),
@@ -193,6 +203,8 @@ class SettingsRepository(context: Context) {
             .putInt("cold_night_temp", s.coldNightTemp)
             .putBoolean("notify_warnings", s.notifyWarnings)
             .putInt("skin_type", s.skinType)
+            .putInt("umbrella_max_gust", s.umbrellaMaxGust)
+            .putString("garden_shelter", s.gardenShelter)
             .putBoolean("backup_weekly", s.backupWeekly)
             .putLong("clock_place_id", s.clockPlaceId)
             .putBoolean("lock_glance", s.lockGlance)

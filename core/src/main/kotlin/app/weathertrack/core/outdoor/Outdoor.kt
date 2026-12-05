@@ -97,15 +97,6 @@ data class Watering(val rainMm: Double, val dryingMm: Double, val days: Int) {
     }
 }
 
-/** Rain against evaporation (ET₀) over the next [days] days, starting today. */
-object Garden {
-    fun watering(daily: List<DayPoint>, today: LocalDate, days: Int = 3): Watering? {
-        val next = daily.filter { !LocalDate.parse(it.date).isBefore(today) }.take(days)
-        if (next.size < days || next.any { it.et0 == null }) return null
-        return Watering(next.sumOf { it.precipitationSum ?: 0.0 }, next.sumOf { it.et0 ?: 0.0 }, days)
-    }
-}
-
 data class SunDay(
     val dawn: Long?, val sunrise: Long?, val sunset: Long?, val dusk: Long?,
     /** Evening golden hour: sun below 6° until sunset. */

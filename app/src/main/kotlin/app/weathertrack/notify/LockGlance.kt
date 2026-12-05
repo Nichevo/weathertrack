@@ -78,12 +78,8 @@ object LockGlance {
         val cur = f.current
         val today = f.daily.firstOrNull { it.date == java.time.LocalDate.now(zone).toString() }
 
-        val jacket = when (JacketCalculator.evaluate(f.hourly, now, 3, f.quarterHourly, cfg.jacketThresholds).verdict) {
-            Verdict.YES -> "Take a jacket"
-            Verdict.MAYBE -> "Maybe jacket"
-            Verdict.NO -> "No jacket"
-        }
-        val title = "${Format.temp(cur?.temperature)} ${WeatherCodes.describe(cur?.weatherCode)} · $jacket"
+        val kit = app.weathertrack.core.kit.KitAdvisor.evaluate(f.hourly, now, now + 3 * 3600L, f.quarterHourly, cfg.kitThresholds, cfg.skinType)
+        val title = "${Format.temp(cur?.temperature)} ${WeatherCodes.describe(cur?.weatherCode)} · ${kit.headline}"
 
         val parts = mutableListOf<String>()
         val triggers = TriggerCalculator.evaluate(f.hourly, f.quarterHourly, now, cfg.triggerThresholds) { Format.hour(it, zone) }
