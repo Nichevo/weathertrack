@@ -2,7 +2,8 @@
 
 Each release adds a section at the top. The app shows the one matching the installed version.
 
-## 1.12 · UV through the day and wider walk times
+## 1.12 · Day chart, UV through the day and wider walk times
+- New Next 24 hours chart near the top of Today: temperature and feels-like lines over rain-chance bars (dark from 40%, with mm on the wet hours), walk times shaded and a line for now. Tap or drag to read any hour. Underneath: when rain is likely and how much, and the warmest time.
 - Outside today has a UV curve for the day: coloured by band (low, moderate, high, very high, extreme), a dashed line at UV 3 where sun protection starts, your walk times shaded, and a line for now.
 - Walk times now default to 6 to 10 am and 4 to 9 pm, and saved walk times move to these once on update. You can still change them in Settings.
 

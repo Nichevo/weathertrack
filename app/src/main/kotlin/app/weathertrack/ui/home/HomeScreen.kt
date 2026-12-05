@@ -123,6 +123,7 @@ fun HomeScreen(
                 item { NowRow(forecast, clock) }
                 item { CloudLines(forecast, zone) }
                 if (state.changes.isNotEmpty()) item { ChangeLines(state.changes, zone) }
+                item { DayChart(forecast, appSettings.walkWindows, zone) }
                 item { SectionTitle("Next hours") }
                 item { HourStrip(forecast, zone) }
                 // 2. The next days, then their likely ranges.

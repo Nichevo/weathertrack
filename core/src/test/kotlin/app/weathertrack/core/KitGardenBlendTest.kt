@@ -188,4 +188,16 @@ class KitGardenBlendTest {
         assertEquals(6.0, c.maxOf { it.second }, 0.0)
         assertTrue(app.weathertrack.core.outdoor.UvBurn.dayCurve(hours.map { it.copy(uvIndex = 0.0) }, d, zone).isEmpty())
     }
+
+    @Test fun dayGraphSummary() {
+        val hours = (0..30).map { i -> hour(i, prob = if (i in 7..9) 70.0 else 5.0, rain = if (i in 7..9) 1.0 else 0.0, feels = 12.0 + (if (i == 8) 9 else i % 5)) }
+        val w = app.weathertrack.core.today.DayGraph.window(hours, start + 1800)
+        assertEquals(25, w.size) // the current hour plus 24 more (the last one partly)
+        val s = app.weathertrack.core.today.DayGraph.summary(w)
+        assertEquals(start + 7 * 3600, s.rainFrom)
+        assertEquals(start + 10 * 3600, s.rainTo)
+        assertEquals(3.0, s.rainMm, 0.001)
+        assertEquals(start + 8 * 3600, s.warmestAt)
+        assertNull(app.weathertrack.core.today.DayGraph.summary(w.map { it.copy(precipitationProbability = 0.0, precipitation = 0.0) }).rainFrom)
+    }
 }
