@@ -9,7 +9,7 @@ What's coming, in order. Each release moves to What's new when it ships.
 - Rain 30 to 60 minutes ahead, worked out from recent radar frames.
 
 ## Release 5 · Analysis kit
-- Exports as Parquet for Python (pandas or polars), with CSV still available.
+- Exports as Parquet for Python (pandas or polars), with CSV still available. (The web page's Data section already downloads Parquet; this adds it to the phone and to Python.)
 - A described data schema and a starter Python notebook.
 - Scheduled exports and a weekly digest.
 

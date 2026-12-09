@@ -31,7 +31,7 @@ export async function draw(el, make) {
 /** Common options: recessive axes and grid, system font. */
 export function base(width, height, c, extra = {}) {
   return {
-    width, height, marginLeft: 44, marginRight: 16, marginTop: 12, marginBottom: 30,
+    width, height, marginLeft: 44, marginRight: 16, marginTop: 24, marginBottom: 30,
     style: { fontSize: '12px', color: c.muted, fontFamily: 'inherit', overflow: 'visible' },
     ...extra,
   };

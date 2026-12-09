@@ -15,7 +15,6 @@ export function duck() {
       await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
       URL.revokeObjectURL(url);
       const conn = await db.connect();
-      await conn.query("SET TimeZone = 'UTC'");
       return { db, conn };
     })().catch((e) => { ready = null; throw e; });
   }
@@ -24,10 +23,7 @@ export function duck() {
 
 const plain = (v) => (typeof v === 'bigint' ? Number(v) : v);
 
-/** Runs SQL and returns rows as plain objects (BIGINT as Number). */
-export async function q(sql) {
-  const { conn } = await duck();
-  const t = await conn.query(sql);
+function rowsOf(t) {
   const names = t.schema.fields.map((f) => f.name);
   const cols = names.map((n) => t.getChild(n));
   const out = new Array(t.numRows);
@@ -43,11 +39,22 @@ export async function q(sql) {
   return out;
 }
 
+/** Runs SQL and returns rows as plain objects (BIGINT as Number). */
+export async function q(sql) {
+  const { conn } = await duck();
+  try {
+    return rowsOf(await conn.query(sql));
+  } catch (e) {
+    console.warn('Query failed:', sql, e);
+    throw e;
+  }
+}
+
 /** Same, but also returns the column names in order (for the Data page grid). */
 export async function qWithColumns(sql) {
   const { conn } = await duck();
   const t = await conn.query(sql);
-  return { columns: t.schema.fields.map((f) => ({ name: f.name, type: String(f.type) })), rows: await q(sql) };
+  return { columns: t.schema.fields.map((f) => ({ name: f.name, type: String(f.type) })), rows: rowsOf(t) };
 }
 
 const SQL_TYPES = { INTEGER: 'BIGINT', REAL: 'DOUBLE', TEXT: 'VARCHAR', NUMERIC: 'DOUBLE' };
@@ -98,9 +105,10 @@ export async function loadTable(table, { from, to, as } = {}, onProgress) {
   const files = await fetchAll(parts, async ([k, p]) => {
     const bytes = await getFile(p.path, p.fp);
     const file = `${name}__${k}.csv`;
-    await db.registerFileBuffer(file, bytes);
     const nl = bytes.indexOf(10);
     const header = new TextDecoder().decode(bytes.subarray(0, nl < 0 ? bytes.length : nl)).replace(/\r$/, '');
+    // The buffer moves to DuckDB's worker here, so read the header first.
+    await db.registerFileBuffer(file, bytes);
     return { file, header };
   }, onProgress);
   // Files written by the same app version share a header; read each group in one go.

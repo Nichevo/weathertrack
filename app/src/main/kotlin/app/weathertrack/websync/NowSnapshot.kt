@@ -54,6 +54,9 @@ object NowSnapshot {
                 put("heatingBase", cfg.heatingBase); put("coolingBase", cfg.coolingBase)
             }
             putJsonArray("places") { placeJson.forEach { add(it) } }
+            putJsonObject("sourceLabels") {
+                (Sources.ALL.map { Sources.key(it) } + app.weathertrack.core.sources.BlendScore.KEY).forEach { put(it, Sources.label(it)) }
+            }
         }.toString()
     }
 

@@ -77,8 +77,8 @@ h3 { font-size: 0.95rem; margin: 0 0 6px; }
 
 .grid { display: grid; gap: 16px; grid-template-columns: repeat(12, 1fr); }
 .span-12 { grid-column: span 12; } .span-8 { grid-column: span 8; } .span-6 { grid-column: span 6; }
-.span-4 { grid-column: span 4; } .span-3 { grid-column: span 3; }
-@media (max-width: 1000px) { .span-8, .span-6, .span-4 { grid-column: span 12; } .span-3 { grid-column: span 6; } }
+.span-4 { grid-column: span 4; } .span-5 { grid-column: span 5; } .span-7 { grid-column: span 7; } .span-3 { grid-column: span 3; }
+@media (max-width: 1000px) { .span-8, .span-7, .span-6, .span-5, .span-4 { grid-column: span 12; } .span-3 { grid-column: span 6; } }
 @media (max-width: 560px) { .span-3 { grid-column: span 12; } main { padding: 12px; } }
 
 .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; min-width: 0; }
