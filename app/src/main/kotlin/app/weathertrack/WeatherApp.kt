@@ -31,6 +31,8 @@ import app.weathertrack.data.net.HttpFetcher
 import app.weathertrack.export.DataExporter
 import app.weathertrack.notify.LockGlance
 import app.weathertrack.notify.Notifier
+import app.weathertrack.websync.NowSnapshot
+import app.weathertrack.websync.WebSync
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import app.weathertrack.settings.SettingsRepository
@@ -71,7 +73,7 @@ class AppContainer(app: Application) {
     val updates = UpdateChecker(app, http)
     val storage = StorageMaintenance(app, database)
     val diagnostics = Diagnostics(app, database, storage)
-    val webSync = app.weathertrack.websync.WebSync(app, database, backup, exporter)
+    val webSync = WebSync(app, database, backup, exporter)
     private var webPushJob: kotlinx.coroutines.Job? = null
 
     /**
@@ -83,7 +85,7 @@ class AppContainer(app: Application) {
         webPushJob?.cancel()
         webPushJob = appScope.launch {
             kotlinx.coroutines.delay(60_000)
-            webSync.pushNow({ app.weathertrack.websync.NowSnapshot.build(this@AppContainer) }, minGapMs = 0)
+            webSync.pushNow({ NowSnapshot.build(this@AppContainer) }, minGapMs = 0)
                 .onFailure { Log.w("WeatherApp", "Web now.json failed", it) }
         }
     }

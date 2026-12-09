@@ -41,6 +41,7 @@ object NowSnapshot {
         val cfg = c.settings.current
         val selected = c.places.selected()?.id
         val places = c.places.all()
+        val placeJson = places.mapNotNull { p -> runCatchingCancellable { place(c, p, now) }.getOrNull() }
         return buildJsonObject {
             put("version", 1)
             put("generatedAt", System.currentTimeMillis())
@@ -52,12 +53,7 @@ object NowSnapshot {
                 put("hotFeelsLike", cfg.hotFeelsLike); put("coldFeelsLike", cfg.coldFeelsLike); put("petHotFeelsLike", cfg.petHotFeelsLike)
                 put("heatingBase", cfg.heatingBase); put("coolingBase", cfg.coolingBase)
             }
-            putJsonArray("places") {
-                for (p in places) {
-                    val o = runCatchingCancellable { place(c, p, now) }.getOrNull() ?: continue
-                    add(o)
-                }
-            }
+            putJsonArray("places") { placeJson.forEach { add(it) } }
         }.toString()
     }
 
@@ -67,12 +63,31 @@ object NowSnapshot {
         val f = stored?.forecast
         val zone = Format.zone(p.timezone ?: f?.timezone)
         val today = LocalDate.now(zone)
+        // Everything that reads the database or the network first; the JSON builders below can't suspend.
+        val trust = if (f == null) null else runCatchingCancellable { c.forecastCheck.trustRecord(p, cfg.jacketThresholds, cfg.morningTime.hour) }.getOrNull()
+        val band0 = if (f == null) null else runCatchingCancellable { c.forecastCheck.highBands(p)[0] }.getOrNull()
+        val spread = if (f == null) null else runCatchingCancellable { c.extras.spread(p, "background") }.getOrNull()
+        val warnings = if (f == null) null else runCatchingCancellable { c.extras.warnings(p, "background") }.getOrNull()
+        val garden = if (f == null) null else runCatchingCancellable {
+            val days = c.extras.garden(p, "background")
+            val reports = c.forecastCheck.reports(p.id, now - 31 * 86400L).filter { it.raining }
+                .groupBy { Instant.ofEpochSecond(it.time).atZone(zone).toLocalDate() }
+                .mapNotNull { (d, rs) -> rs.map { it.effectiveLevel ?: RainLevel.RAIN }.maxOrNull()?.let { d to it } }
+                .toMap()
+            Garden.outlook(days, today, Shelter.of(cfg.gardenShelter), reports)
+        }.getOrNull()
+        val withSources = f != null && c.places.savesSources(p.id)
+        val sourceView = if (!withSources) null else runCatchingCancellable {
+            val from = now - 60 * 86400L
+            c.sources.view(p.id, zone, c.forecastCheck.observed(p.id, from), c.forecastCheck.reports(p.id, from))
+        }.getOrNull()
+        val changes = if (!withSources) null else runCatchingCancellable { c.sources.changes(p.id, zone) }.getOrNull()
         return buildJsonObject {
             put("id", p.id); put("name", p.name); put("region", p.region ?: ""); put("country", p.country ?: "")
             put("lat", p.latitude); put("lon", p.longitude); put("timezone", zone.id); put("isDevice", p.isDeviceLocation)
             put("sortOrder", p.sortOrder)
             if (f == null) return@buildJsonObject
-            put("fetchedAt", stored.fetchedAtMs)
+            stored?.fetchedAtMs?.let { put("fetchedAt", it) }
             f.current?.let { cur ->
                 putJsonObject("current") {
                     put("t", cur.time); num("temp", cur.temperature); num("feels", cur.apparentTemperature); num("mm", cur.precipitation)
@@ -136,7 +151,7 @@ object NowSnapshot {
                 }
             }
             // How sure: the rain chance against how often it rained here when forecasts said the same.
-            runCatchingCancellable { c.forecastCheck.trustRecord(p, cfg.jacketThresholds, cfg.morningTime.hour) }.getOrNull()?.let { tr ->
+            trust?.let { tr ->
                 putJsonObject("sure") {
                     val chance = jacket.maxRainProbability
                     num("chance", chance)
@@ -149,7 +164,7 @@ object NowSnapshot {
                             addJsonObject { put("label", r.label); num("forecast", r.forecastMean); num("observed", r.observedShare?.times(100)); put("hours", r.hours) }
                         }
                     }
-                    runCatchingCancellable { c.forecastCheck.highBands(p)[0] }.getOrNull()?.let { b ->
+                    band0?.let { b ->
                         val high = f.daily.firstOrNull { it.date == today.toString() }?.temperatureMax
                         if (high != null && b.days >= app.weathertrack.core.accuracy.Band.MIN_BAND_DAYS) {
                             num("high", high); num("highLow", high + b.low); num("highHigh", high + b.high); put("highDays", b.days)
@@ -157,7 +172,7 @@ object NowSnapshot {
                     }
                 }
             }
-            runCatchingCancellable { c.extras.spread(p, "background") }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { sp ->
+            spread?.takeIf { it.isNotEmpty() }?.let { sp ->
                 putJsonArray("spread") {
                     sp.take(3).forEach { d ->
                         addJsonObject {
@@ -167,7 +182,7 @@ object NowSnapshot {
                     }
                 }
             }
-            runCatchingCancellable { c.extras.warnings(p, "background") }.getOrNull()?.let { ws ->
+            warnings?.let { ws ->
                 putJsonArray("warnings") {
                     ws.forEach { w ->
                         addJsonObject {
@@ -177,14 +192,7 @@ object NowSnapshot {
                     }
                 }
             }
-            runCatchingCancellable {
-                val days = c.extras.garden(p, "background")
-                val reports = c.forecastCheck.reports(p.id, now - 31 * 86400L).filter { it.raining }
-                    .groupBy { Instant.ofEpochSecond(it.time).atZone(zone).toLocalDate() }
-                    .mapNotNull { (d, rs) -> rs.map { it.effectiveLevel ?: RainLevel.RAIN }.maxOrNull()?.let { d to it } }
-                    .toMap()
-                Garden.outlook(days, today, Shelter.of(cfg.gardenShelter), reports)
-            }.getOrNull()?.let { g ->
+            garden?.let { g ->
                 putJsonObject("garden") {
                     put("status", g.status.name); put("label", g.status.label); put("summary", g.summary); num("fill", g.fill)
                     g.daysSinceRain?.let { put("daysSinceRain", it) }; g.lastRainDate?.let { put("lastRainDate", it.toString()) }
@@ -193,11 +201,8 @@ object NowSnapshot {
                     put("nextRainEnough", g.nextRainEnough); put("waterNow", g.waterNow); num("fillIn3Days", g.fillIn3Days)
                 }
             }
-            if (c.places.savesSources(p.id)) {
-                runCatchingCancellable {
-                    val from = now - 60 * 86400L
-                    c.sources.view(p.id, zone, c.forecastCheck.observed(p.id, from), c.forecastCheck.reports(p.id, from))
-                }.getOrNull()?.let { v ->
+            if (withSources) {
+                sourceView?.let { v ->
                     putJsonObject("sources") {
                         putJsonArray("weights") {
                             v.weights.forEach { w ->
@@ -234,7 +239,7 @@ object NowSnapshot {
                         }
                     }
                 }
-                runCatchingCancellable { c.sources.changes(p.id, zone) }.getOrNull()?.let { ch ->
+                changes?.let { ch ->
                     putJsonArray("changes") { ch.forEach { add(kotlinx.serialization.json.JsonPrimitive(it.text(zone))) } }
                 }
             }
