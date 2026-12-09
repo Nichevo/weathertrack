@@ -2,6 +2,11 @@
 
 Each release adds a section at the top. The app shows the one matching the installed version.
 
+## 1.13 · Sync to web, for a PC or iPad page
+- New Settings › Sync to web (needs Dropbox connected). It puts your data in the Dropbox app folder, under web, for the WeatherTrack web page on a PC or iPad: a summary of Today for every saved place after each refresh on Wi-Fi, and once a day every table split by day or month, three small Forecast check summaries, a list of the files, and a copy of the whole database.
+- Only files that changed are sent. A file already in Dropbox is never replaced by a smaller one, so forecasts the phone later thins out stay in full in Dropbox. A long first sync carries on in the next run.
+- Sync now sends everything straight away and shows how much is in Dropbox.
+
 ## 1.12 · Day chart, UV through the day and wider walk times
 - New Next 24 hours chart near the top of Today: temperature and feels-like lines over rain-chance bars (dark from 40%, with mm on the wet hours), walk times shaded and a line for now. Tap or drag to read any hour. Underneath: when rain is likely and how much, and the warmest time.
 - Outside today has a UV curve for the day: coloured by band (low, moderate, high, very high, extreme), a dashed line at UV 3 where sun protection starts, your walk times shaded, and a line for now.

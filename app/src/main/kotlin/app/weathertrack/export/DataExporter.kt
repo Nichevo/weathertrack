@@ -73,6 +73,30 @@ class DataExporter(private val context: Context, private val db: AppDatabase) {
         out.length()
     }
 
+    /**
+     * Runs [sql] and writes the result as gzipped CSV (header row first) to [out], for the web page.
+     * BLOB columns are left out. Returns the number of data rows.
+     */
+    suspend fun queryCsvGz(sql: String, args: Array<Any?>, out: java.io.File): Int = withContext(Dispatchers.IO) {
+        var rows = 0
+        BufferedWriter(OutputStreamWriter(java.util.zip.GZIPOutputStream(out.outputStream().buffered(), 1 shl 16), Charsets.UTF_8)).use { w ->
+            db.openHelper.readableDatabase.query(sql, args).use { c ->
+                val cols = (0 until c.columnCount).filter { c.columnNames[it] != "body_gz" }
+                w.write(cols.joinToString(",") { csv(c.columnNames[it]) })
+                w.newLine()
+                while (c.moveToNext()) {
+                    cols.forEachIndexed { k, i ->
+                        if (k > 0) w.write(",")
+                        w.write(cell(c, i))
+                    }
+                    w.newLine()
+                    rows++
+                }
+            }
+        }
+        rows
+    }
+
     private fun cell(c: Cursor, i: Int): String = when (c.getType(i)) {
         Cursor.FIELD_TYPE_NULL -> ""
         Cursor.FIELD_TYPE_INTEGER -> c.getLong(i).toString()

@@ -46,6 +46,7 @@ object AlertScheduler {
         RefreshWorker.schedule(context, s.refreshMinutes)
         app.weathertrack.data.MaintenanceWorker.schedule(context)
         app.weathertrack.backup.BackupWorker.schedule(context, s.backupWeekly)
+        app.weathertrack.websync.WebSyncWorker.schedule(context, s.webSync)
         if (s.anyAlertOn) {
             wm.enqueueUniquePeriodicWork(
                 ALERTS, ExistingPeriodicWorkPolicy.KEEP,

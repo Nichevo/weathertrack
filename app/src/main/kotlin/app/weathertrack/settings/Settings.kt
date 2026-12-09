@@ -55,6 +55,8 @@ data class AppSettings(
     val gardenShelter: String = "sheltered",
     // Weekly Dropbox backup (the app key and tokens live in their own private store).
     val backupWeekly: Boolean = false,
+    /** Copy data to Dropbox for the web page (now.json after refreshes on Wi-Fi, data files daily). */
+    val webSync: Boolean = false,
     /** Saved place whose local time shows on Today; -1 for none. */
     val clockPlaceId: Long = -1L,
     /** A quiet weather notification that shows on the lock screen. */
@@ -173,6 +175,7 @@ class SettingsRepository(context: Context) {
             umbrellaMaxGust = prefs.getInt("umbrella_max_gust", d.umbrellaMaxGust),
             gardenShelter = prefs.getString("garden_shelter", d.gardenShelter) ?: d.gardenShelter,
             backupWeekly = prefs.getBoolean("backup_weekly", d.backupWeekly),
+            webSync = prefs.getBoolean("web_sync", d.webSync),
             clockPlaceId = prefs.getLong("clock_place_id", d.clockPlaceId),
             lockGlance = prefs.getBoolean("lock_glance", d.lockGlance),
             tidePort = prefs.getString("tide_port", d.tidePort) ?: d.tidePort,
@@ -217,6 +220,7 @@ class SettingsRepository(context: Context) {
             .putInt("umbrella_max_gust", s.umbrellaMaxGust)
             .putString("garden_shelter", s.gardenShelter)
             .putBoolean("backup_weekly", s.backupWeekly)
+            .putBoolean("web_sync", s.webSync)
             .putLong("clock_place_id", s.clockPlaceId)
             .putBoolean("lock_glance", s.lockGlance)
             .putString("tide_port", s.tidePort)

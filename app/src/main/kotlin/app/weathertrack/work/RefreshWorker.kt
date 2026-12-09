@@ -52,6 +52,10 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 }
             }
         }
+        // The web page's now.json, straight away (the process may not live long enough for the delayed one).
+        if (container.settings.current.webSync && container.backup.status().connected && container.webSync.unmetered()) {
+            runCatching { container.webSync.pushNow({ app.weathertrack.websync.NowSnapshot.build(container) }, minGapMs = 60_000) }
+        }
         return if (failures > 0 && runAttemptCount < 3) Result.retry() else Result.success()
     }
 
