@@ -72,7 +72,8 @@ class DropboxBackup(private val context: Context, private val exporter: DataExpo
         prefs.edit().remove(REFRESH).remove(VERIFIER).apply()
     }
 
-    private fun accessToken(): String {
+    /** A short-lived access token (about 4 hours). Shared with [app.weathertrack.websync.WebSync]. */
+    internal fun accessToken(): String {
         val key = prefs.getString(KEY, null) ?: error("No app key")
         val refresh = prefs.getString(REFRESH, null) ?: error("Not connected to Dropbox")
         val body = FormBody.Builder().add("grant_type", "refresh_token").add("refresh_token", refresh).add("client_id", key).build()
@@ -129,7 +130,7 @@ class DropboxBackup(private val context: Context, private val exporter: DataExpo
 
     fun lastTest(): String? = prefs.getString(LAST_TEST, null)
 
-    private fun download(token: String, path: String, to: File) {
+    internal fun download(token: String, path: String, to: File) {
         val arg = buildJsonObject { put("path", path) }.toString()
         val req = Request.Builder().url("$CONTENT/files/download").header("Authorization", "Bearer $token")
             .header("Dropbox-API-Arg", arg).post(ByteArray(0).toRequestBody(null)).build()
@@ -140,7 +141,7 @@ class DropboxBackup(private val context: Context, private val exporter: DataExpo
         }
     }
 
-    private fun upload(token: String, file: File, path: String) {
+    internal fun upload(token: String, file: File, path: String) {
         val octet = "application/octet-stream".toMediaType()
         val arg = buildJsonObject { put("path", path); put("mode", "overwrite"); put("mute", true) }.toString()
         if (file.length() <= SINGLE_MAX) {
@@ -182,6 +183,14 @@ class DropboxBackup(private val context: Context, private val exporter: DataExpo
     private fun content(url: String, token: String, arg: String, body: RequestBody): JsonObject {
         val req = Request.Builder().url(url).header("Authorization", "Bearer $token")
             .header("Dropbox-API-Arg", arg).post(body).build()
+        // Many uploads in a row (web sync) can hit Dropbox's write limit; it says how long to wait.
+        repeat(4) {
+            client.newCall(req).execute().use { r ->
+                if (r.code != 429) return parse(r)
+                val wait = r.header("Retry-After")?.toLongOrNull()?.coerceIn(1, 60) ?: 5L
+                Thread.sleep(wait * 1000)
+            }
+        }
         return call(req)
     }
 
@@ -190,11 +199,22 @@ class DropboxBackup(private val context: Context, private val exporter: DataExpo
         return call(req)
     }
 
-    private fun call(req: Request): JsonObject = client.newCall(req).execute().use { r ->
+    private fun call(req: Request): JsonObject = client.newCall(req).execute().use { parse(it) }
+
+    private fun parse(r: okhttp3.Response): JsonObject {
         val text = r.body?.string().orEmpty()
         if (!r.isSuccessful) error("Dropbox ${r.code}: ${text.take(200)}")
-        if (text.isBlank() || text == "null") JsonObject(emptyMap()) else json.parseToJsonElement(text).jsonObject
+        return if (text.isBlank() || text == "null") JsonObject(emptyMap()) else json.parseToJsonElement(text).jsonObject
     }
+
+    /** Uploads [bytes] to [path] in the app folder, replacing any file there. */
+    internal fun uploadBytes(token: String, bytes: ByteArray, path: String) {
+        val arg = buildJsonObject { put("path", path); put("mode", "overwrite"); put("mute", true) }.toString()
+        content("$CONTENT/files/upload", token, arg, bytes.toRequestBody("application/octet-stream".toMediaType()))
+    }
+
+    /** The file at [path], or null if there is none. */
+    internal fun downloadOrNull(token: String, path: String, to: File): Boolean = runCatching { download(token, path, to) }.isSuccess
 
     private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
     private fun b64(b: ByteArray) = Base64.encodeToString(b, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)

@@ -34,7 +34,7 @@ class Diagnostics(private val context: Context, private val db: AppDatabase, pri
         sb.appendLine("Notifications allowed: ${onOff(app.weathertrack.notify.Notifier.canNotify(context))}")
         sb.appendLine("Places saved: ${runCatching { db.placeDao().count() }.getOrDefault(-1)}")
         sb.appendLine("Settings: refresh ${s.refreshMinutes} min, alerts ${onOff(s.anyAlertOn)}, lock screen ${onOff(s.lockGlance)}, " +
-            "weekly backup ${onOff(s.backupWeekly)}, keep older forecasts: ${s.keepOlder}")
+            "weekly backup ${onOff(s.backupWeekly)}, sync to web ${onOff(s.webSync)}, keep older forecasts: ${s.keepOlder}")
         sb.appendLine()
         sb.appendLine("Storage: database ${Format.bytes(storage.fileBytes())}" +
             (storage.last()?.let { ", last tidy-up ${Format.ago(it.at)}: ${it.describe()}" } ?: ", not tidied yet"))
@@ -70,7 +70,7 @@ class Diagnostics(private val context: Context, private val db: AppDatabase, pri
     private fun onOff(b: Boolean) = if (b) "on" else "off"
 
     companion object {
-        private val WORK = listOf("hourly-forecast-refresh", "trigger-alerts", "morning-jacket", "dropbox-backup", "storage-tidy", "rain-widget-render")
+        private val WORK = listOf("hourly-forecast-refresh", "trigger-alerts", "morning-jacket", "dropbox-backup", "web-sync", "storage-tidy", "rain-widget-render")
         private const val CRASH_FILE = "last_crash.txt"
 
         /** Saves an uncaught crash's stack trace, then lets Android handle it as usual. */

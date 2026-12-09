@@ -213,6 +213,10 @@ fun SettingsScreen(
             BackupSection(s.backupWeekly) { on -> repo.update { it.copy(backupWeekly = on) } }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
+            Section("Sync to web")
+            WebSyncSection(s.webSync) { on -> repo.update { it.copy(webSync = on) } }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
             Section("Background refresh")
             Note("How often every saved place is pulled and stored.")
             val options = listOf(30 to "30 min", 60 to "1 hour", 180 to "3 hours")
