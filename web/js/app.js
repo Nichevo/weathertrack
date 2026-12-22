@@ -43,6 +43,15 @@ document.addEventListener('change', (e) => {
   if (e.target.matches?.('[data-place-picker]')) setPlace(Number(e.target.value));
 });
 
+/** Safari on an iPad or iPhone, as a tab rather than a home-screen app. */
+function safariTab() {
+  const ios = /iPad|iPhone/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  return ios && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches;
+}
+
+const HOME_SCREEN_TIP = `On an iPad, use Share › <b>Add to Home Screen</b> and sign in from that icon. In a Safari tab the
+  sign-in can be forgotten if you don't open this page for about a week; from the icon it stays.`;
+
 function signInPage(error) {
   nav.hidden = true;
   topRight.innerHTML = '';
@@ -60,12 +69,36 @@ function signInPage(error) {
         <input id="key" placeholder="Dropbox app key" value="${esc(dbx.appKey())}" autocomplete="off" spellcheck="false" size="24" required>
         <button class="primary" type="submit">Sign in with Dropbox</button>
       </form>
-      <p class="small muted">The key and sign-in are kept in this browser only. Use Sign out on a shared computer.</p>
+      <details ${dbx.waitingForCode() ? 'open' : ''}>
+        <summary class="small">Trouble signing in? Use a code instead</summary>
+        <p class="small">Dropbox shows a code to copy, and no redirect address is needed.</p>
+        <p class="row"><button id="getCode" type="button">1. Get a link to Dropbox</button> <span id="codeLink"></span></p>
+        <form id="codeForm" class="row">
+          <input id="code" placeholder="Code from Dropbox" autocomplete="off" spellcheck="false" size="24" required>
+          <button type="submit">3. Finish</button>
+        </form>
+        <p id="codeError" class="err small"></p>
+      </details>
+      ${safariTab() ? `<p class="small">${HOME_SCREEN_TIP}</p>` : ''}
+      <p class="small muted">The key and sign-in are kept in this browser only, until you sign out. Use Sign out on a shared computer.</p>
     </div>`;
   document.getElementById('signin').addEventListener('submit', (e) => {
     e.preventDefault();
     const key = document.getElementById('key').value.trim();
     if (key) dbx.startSignIn(key);
+  });
+  // A real link, not a pop-up, so it opens on an iPad too.
+  document.getElementById('getCode').addEventListener('click', async () => {
+    const input = document.getElementById('key');
+    if (!input.reportValidity()) return;
+    const url = await dbx.codeSignInUrl(input.value.trim());
+    document.getElementById('codeLink').innerHTML = `<a href="${esc(url)}" target="_blank" rel="noopener">2. Open Dropbox and copy the code</a>`;
+  });
+  document.getElementById('codeForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = await dbx.finishWithCode(document.getElementById('code').value);
+    if (err) document.getElementById('codeError').textContent = err;
+    else route();
   });
 }
 
@@ -78,9 +111,35 @@ function header(now, manifest) {
   document.getElementById('refresh').onclick = () => { refreshAll(); route(); };
   foot.innerHTML = `
     Data from your phone via your Dropbox. Weather: Open-Meteo and the sources named on each page; radar: RainViewer; map © OpenStreetMap contributors.
+    ${safariTab() ? `<br>${HOME_SCREEN_TIP}` : ''}
     <br><button id="signout">Sign out</button> <button id="clear">Clear this browser's copy</button>`;
-  document.getElementById('signout').onclick = async () => { dbx.signOut(); await clearCache(); location.reload(); };
+  document.getElementById('signout').onclick = signOut;
   document.getElementById('clear').onclick = async () => { await clearCache(); refreshAll(); route(); };
+}
+
+async function signOut() {
+  await dbx.signOut();
+  await clearCache();
+  location.reload();
+}
+
+let shownAt = 0; // generatedAt of the now.json on screen
+let checkedAt = 0;
+
+/** Back on this tab after a while: fetch the phone's latest and redraw if there is something newer. */
+async function onVisible() {
+  if (document.visibilityState !== 'visible' || !checkedAt || !dbx.signedIn() || Date.now() - checkedAt < 5 * 60_000) return;
+  checkedAt = Date.now();
+  try {
+    const now = await getNow(true);
+    if (now.generatedAt === shownAt) return;
+    // Only pages made from now.json are redrawn, so a query or chart you're in the middle of stays put.
+    if (['', 'today', 'places'].includes(location.hash.slice(1).split('?')[0])) route();
+    else header(now, await getManifest().catch(() => null));
+  } catch (e) {
+    if (!dbx.signedIn()) signInPage(e.message);
+    else console.warn('Update check failed', e);
+  }
 }
 
 async function route() {
@@ -95,6 +154,8 @@ async function route() {
     const [now, manifest] = await Promise.all([getNow(), getManifest().catch(() => null)]);
     if (seq !== renderSeq) return;
     header(now, manifest);
+    shownAt = now.generatedAt;
+    checkedAt = Date.now();
     if (!now.places?.length) { main.innerHTML = '<div class="card">No places in the phone\'s data yet.</div>'; return; }
     const page = await PAGES[key]();
     if (seq !== renderSeq) return;
@@ -106,7 +167,12 @@ async function route() {
     if (!dbx.signedIn()) return signInPage(e.message);
     main.innerHTML = e instanceof NotFound
       ? `<div class="card"><h2>Nothing from the phone yet</h2><p>Turn on <b>Settings › Sync to web</b> in the WeatherTrack app (Dropbox must be connected), then tap <b>Sync now</b>. This page reads <code>${esc(dbx.ROOT)}/${esc(e.message)}</code> in the app's Dropbox folder.</p></div>`
-      : `<div class="card"><h2>Couldn't load</h2><p class="err">${esc(e.message)}</p><p class="small muted">If you're on a work network, check that dropbox.com opens.</p></div>`;
+      : `<div class="card"><h2>Couldn't load</h2><p class="err">${esc(e.message)}</p><p class="small muted">If you're on a work network, check that dropbox.com opens.</p>
+        <p class="row"><button id="retry">Try again</button> <button id="errSignOut">Sign out</button></p></div>`;
+    const retry = document.getElementById('retry');
+    if (retry) retry.onclick = () => { refreshAll(); route(); };
+    const out = document.getElementById('errSignOut');
+    if (out) out.onclick = signOut;
   }
 }
 
@@ -119,8 +185,11 @@ export function cardError(el, e) {
 }
 
 window.addEventListener('hashchange', route);
+document.addEventListener('visibilitychange', onVisible);
+dbx.onSignInChange(() => { refreshAll(); route(); });
 (async () => {
   const err = await dbx.finishSignIn().catch((e) => e.message);
-  if (err) return signInPage(err);
+  // A failed or repeated return from Dropbox doesn't matter if this browser is already signed in.
+  if (err && !dbx.signedIn()) return signInPage(err);
   route();
 })();

@@ -74,7 +74,7 @@ async function leads(el, joined) {
 
 async function reliability(el, id) {
   try {
-    const rows = await q(`SELECT lead, chance_bucket, SUM(hours) AS hours, SUM(wet_hours) * 100.0 / SUM(hours) AS wet,
+    const rows = await q(`SELECT lead, chance_bucket, SUM(hours)::DOUBLE AS hours, SUM(wet_hours) * 100.0 / SUM(hours) AS wet,
         SUM(mean_chance * hours) / SUM(hours) AS chance
       FROM summary_rain_reliability WHERE place_id = ${id} GROUP BY lead, chance_bucket HAVING SUM(hours) >= 10 ORDER BY lead, chance_bucket`);
     if (!rows.length) { el.querySelector('#relChart').innerHTML = '<p class="muted small">Not enough checked hours yet.</p>'; return; }
@@ -96,7 +96,7 @@ async function reliability(el, id) {
 
 async function monthly(el, id) {
   try {
-    const rows = await q(`SELECT month, lead_max_h AS lead, SUM(hours) AS hours, SUM(temp_mae * hours) / SUM(hours) AS mae,
+    const rows = await q(`SELECT month, lead_max_h AS lead, SUM(hours)::DOUBLE AS hours, SUM(temp_mae * hours) / SUM(hours) AS mae,
         SUM(rain_right * hours) / SUM(hours) AS rain_right
       FROM summary_hourly_error_by_lead WHERE place_id = ${id} AND lead_max_h IN (6, 24, 48, 168) GROUP BY month, lead ORDER BY lead, month`);
     if (!rows.length) { el.querySelector('#monthChart').innerHTML = '<p class="muted small">Not enough checked hours yet.</p>'; return; }

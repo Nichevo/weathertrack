@@ -1,0 +1,247 @@
+// Drives the web page (web/) in Chromium against a pretend Dropbox: signing in, staying signed in,
+// signing out, and the DuckDB pages. The page is served with the Content-Security-Policy in web/_headers.
+//
+//   node tools/web_test/web_test.cjs        (needs Playwright with Chromium, and jsDelivr reachable)
+//
+// No real account, key or data is used.
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const zlib = require('zlib');
+const assert = require('assert');
+const { chromium } = require('playwright');
+
+const WEB = path.join(__dirname, '../../web');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const headers = Object.fromEntries(
+  fs.readFileSync(path.join(WEB, '_headers'), 'utf8').split('/js/*')[0].split('\n').filter((l) => /^\s+\S+:/.test(l))
+    .map((l) => l.trim()).map((l) => [l.slice(0, l.indexOf(':')), l.slice(l.indexOf(':') + 1).trim()]),
+);
+const server = http.createServer((req, res) => {
+  const file = path.join(WEB, decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
+  if (!file.startsWith(WEB) || !fs.existsSync(file)) return res.writeHead(404).end();
+  return res.writeHead(200, { ...headers, 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' }).end(fs.readFileSync(file));
+});
+
+// ---- The pretend phone data ----
+const H = 3600;
+const nowS = () => Math.floor(Date.now() / 1000);
+const hour0 = Math.floor(nowS() / H) * H;
+const gz = (rows) => zlib.gzipSync(rows.map((r) => r.join(',')).join('\n') + '\n');
+const iso = (n) => new Date(Date.now() + n * 86400e3).toISOString().slice(0, 10);
+const phone = {
+  now: () => ({
+    version: 1, generatedAt: phone.generatedAt, selectedPlaceId: 1, settings: { walkWindows: [] }, sourceLabels: {},
+    places: [{
+      id: 1, name: 'Testville', region: 'Test', country: 'Nowhere', lat: 0, lon: 0, timezone: 'UTC', sortOrder: 0, fetchedAt: Date.now(),
+      current: { temp: phone.temp, feels: 17, wind: 10, gust: 20, text: 'Clear' },
+      hourly: Array.from({ length: 48 }, (_, i) => ({ t: hour0 + i * H, temp: 15, feels: 14, chance: 20, mm: 0 })), daily: [],
+    }],
+  }),
+  temp: 18,
+  generatedAt: Date.now(),
+};
+const files = {
+  'data/observed_day/all.csv.gz': gz([['place_id', 'date', 'temperature_max', 'temperature_min', 'precipitation_sum'], ...[1, 2, 3, 4, 5].map((n) => [1, iso(-n), 20 + n, 10, n % 2])]),
+  'data/forecast_hour/d1.csv.gz': gz([['place_id', 'issued_at', 'valid_time', 'temperature'], [1, hour0, hour0 + H, 15.5], [1, hour0, hour0 + 2 * H, 16.5]]),
+  'data/forecast_hour/d2.csv.gz': gz([['place_id', 'issued_at', 'valid_time', 'temperature'], [1, hour0 + H, hour0 + 2 * H, 17]]),
+  'summary/forecast_day_by_lead.csv.gz': gz([['place_id', 'date', 'lead_days', 'issued_at', 'weather_code', 'temperature_max', 'temperature_min', 'precipitation_sum', 'precipitation_probability_max', 'wind_gusts_max', 'uv_index_max'],
+    ...[1, 2, 3, 4, 5].flatMap((n) => [0, 1].map((lead) => [1, iso(-n), lead, 0, 1, 21, 9, 1.5, 60, 30, 5]))]),
+  'summary/rain_reliability.csv.gz': gz([['place_id', 'lead', 'chance_bucket', 'hours', 'wet_hours', 'mean_chance'], [1, '1-6 h', 10, 123, 12, 14.5], [1, '1-6 h', 60, 40, 22, 64]]),
+  'summary/hourly_error_by_lead.csv.gz': gz([['place_id', 'month', 'lead_max_h', 'hours', 'temp_mae', 'temp_bias', 'wind_mae', 'cloud_mae', 'rain_right', 'rain_brier'], [1, '2026-10', 6, 700, 1.1, 0, 3, 20, 0.9, 0.1], [1, '2026-11', 6, 700, 1.2, 0, 3, 20, 0.9, 0.1]]),
+};
+const col = (n, t) => ({ name: n, type: t });
+const part = (p) => ({ path: p, rows: 2, fp: p, bytes: files[p].length, at: Date.now() });
+const manifest = () => ({
+  version: 1, generatedAt: Date.now(), complete: true,
+  tables: {
+    observed_day: { grain: 'all', columns: [col('place_id', 'INTEGER'), col('date', 'TEXT'), col('temperature_max', 'REAL'), col('temperature_min', 'REAL'), col('precipitation_sum', 'REAL')], parts: { all: part('data/observed_day/all.csv.gz') } },
+    forecast_hour: { grain: 'day', columns: [col('place_id', 'INTEGER'), col('issued_at', 'INTEGER'), col('valid_time', 'INTEGER'), col('temperature', 'REAL')], parts: { [iso(-1)]: part('data/forecast_hour/d1.csv.gz'), [iso(0)]: part('data/forecast_hour/d2.csv.gz') } },
+  },
+  summaries: Object.fromEntries(['forecast_day_by_lead', 'rain_reliability', 'hourly_error_by_lead'].map((n) => [n, part(`summary/${n}.csv.gz`)])),
+});
+
+// ---- The pretend Dropbox ----
+const box = { mode: 'ok', refreshes: 0, revoked: 0, codes: [], osmReferers: [] };
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
+const json = (route, status, body) => route.fulfill({ status, headers: CORS, contentType: 'application/json', body: JSON.stringify(body) });
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+async function mock(context) {
+  await context.route('https://www.dropbox.com/**', (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    const back = q.get('redirect_uri');
+    if (!back) return route.fulfill({ contentType: 'text/html', body: 'Your code: PASTED' });
+    return route.fulfill({ status: 302, headers: { Location: `${back}?code=REDIRECTED&state=${q.get('state')}` } });
+  });
+  await context.route('https://api.dropboxapi.com/**', (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    if (req.url().endsWith('/auth/token/revoke')) { box.revoked++; return json(route, 200, null); }
+    const body = new URLSearchParams(req.postData() || '');
+    if (body.get('grant_type') === 'authorization_code') {
+      box.codes.push({ code: body.get('code'), redirect: body.get('redirect_uri'), verifier: (body.get('code_verifier') || '').length });
+      return json(route, 200, { access_token: 'A', refresh_token: 'R', expires_in: 14400 });
+    }
+    box.refreshes++;
+    if (box.mode === 'offline') return route.abort();
+    if (box.mode === 'busy') return json(route, 503, {});
+    if (box.mode === 'blocked') return json(route, 400, { error: 'invalid_request' });
+    if (box.mode === 'revoked') return json(route, 400, { error: 'invalid_grant', error_description: 'refresh token is invalid or revoked' });
+    return json(route, 200, { access_token: 'A', expires_in: 14400 });
+  });
+  await context.route('https://content.dropboxapi.com/**', (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    const p = JSON.parse(route.request().headers()['dropbox-api-arg']).path.replace('/web/', '');
+    if (p === 'now.json') return json(route, 200, phone.now());
+    if (p === 'manifest.json') return json(route, 200, manifest());
+    if (files[p]) return route.fulfill({ status: 200, headers: CORS, contentType: 'application/octet-stream', body: files[p] });
+    return json(route, 409, { error_summary: 'path/not_found/' });
+  });
+  await context.route('https://tile.openstreetmap.org/**', async (route) => {
+    box.osmReferers.push((await route.request().allHeaders()).referer);
+    return route.fulfill({ contentType: 'image/png', body: PIXEL });
+  });
+  await context.route('https://api.rainviewer.com/**', (route) => json(route, 200, { host: 'https://tilecache.rainviewer.com', radar: { past: [{ time: hour0, path: '/v2/radar/x' }] } }));
+  await context.route('https://tilecache.rainviewer.com/**', (route) => route.fulfill({ contentType: 'image/png', body: PIXEL }));
+}
+
+let failed = 0;
+async function check(name, fn) {
+  try { await fn(); console.log('ok  ', name); } catch (e) { failed++; console.log('FAIL', name, '\n    ', String(e.message).split('\n').slice(0, 6).join('\n     ')); }
+}
+const hasSignIn = (page) => page.evaluate(() => !!localStorage.getItem('wt.refreshToken'));
+
+(async () => {
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  const url = `http://localhost:${server.address().port}/`;
+  const proxy = process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: 'localhost' } : undefined;
+  const browser = await chromium.launch({ proxy });
+  const context = await browser.newContext();
+  context.setDefaultTimeout(20_000);
+  await mock(context);
+  const page = await context.newPage();
+  const problems = [];
+  page.on('console', (m) => { if (/Content Security Policy|Refused to/.test(m.text())) problems.push(m.text()); });
+  page.on('pageerror', (e) => problems.push(e.message));
+  const today = () => page.locator('h1', { hasText: 'Testville' }).waitFor();
+
+  await check('signs in through Dropbox and back', async () => {
+    await page.goto(url);
+    await page.fill('#key', 'testkey123');
+    await page.click('#signin button');
+    await today();
+    assert.equal(box.codes[0].code, 'REDIRECTED');
+    assert.equal(box.codes[0].redirect, url);
+    assert.ok(box.codes[0].verifier >= 43);
+    assert.ok(!page.url().includes('code='));
+  });
+
+  await check('stays signed in after closing the tab, with one token request for many files', async () => {
+    box.refreshes = 0;
+    const again = await context.newPage();
+    await again.goto(url);
+    await again.locator('h1', { hasText: 'Testville' }).waitFor();
+    assert.equal(box.refreshes, 1);
+    await again.close();
+  });
+
+  for (const mode of ['offline', 'busy', 'blocked']) {
+    await check(`keeps the sign-in when Dropbox is ${mode}`, async () => {
+      box.mode = mode;
+      await page.reload();
+      await page.locator('#retry').waitFor();
+      assert.ok(await hasSignIn(page));
+      box.mode = 'ok';
+      await page.click('#retry');
+      await today();
+    });
+  }
+
+  await check('a repeated return from Dropbox does not show the sign-in page', async () => {
+    await page.goto(url + '?code=OLD&state=OLD');
+    await today();
+  });
+
+  await check('comes back to newer data when the tab is shown again', async () => {
+    await page.reload();
+    await today();
+    phone.temp = 23;
+    phone.generatedAt = Date.now() + 1;
+    await page.evaluate(() => { const real = Date.now; Date.now = () => real() + 10 * 60_000; document.dispatchEvent(new Event('visibilitychange')); });
+    await page.locator('.hero .temp', { hasText: '23' }).waitFor();
+  });
+
+  await check('OpenStreetMap is told the site address, and nothing more', async () => {
+    assert.ok(box.osmReferers.length > 0, 'no map tiles asked for');
+    assert.deepEqual([...new Set(box.osmReferers)], [url]);
+  });
+
+  await check('Forecast check works (DuckDB)', async () => {
+    await page.goto(url + '#check');
+    await page.reload();
+    await page.locator('#leadChart svg, #leadChart figure').first().waitFor({ timeout: 60_000 });
+    await page.locator('#relChart svg, #relChart figure').first().waitFor();
+    await page.locator('#monthChart svg, #monthChart figure').first().waitFor();
+  });
+
+  await check('whole-number totals reach the page as numbers', async () => {
+    const r = await page.evaluate(async () => {
+      const db = await import('./js/db.js');
+      return db.q('SELECT SUM(hours)::DOUBLE AS hours FROM summary_rain_reliability');
+    });
+    assert.equal(r[0].hours, 163);
+  });
+
+  await check('Data page loads two day files, runs SQL and saves CSV', async () => {
+    await page.goto(url + '#data');
+    await page.click('#load');
+    await page.locator('#loadProg', { hasText: 'Loaded' }).waitFor();
+    await page.fill('#sql', 'SELECT COUNT(*) AS n FROM forecast_hour');
+    await page.click('#run');
+    await page.locator('#result td', { hasText: '3' }).first().waitFor();
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#csv')]);
+    assert.match(fs.readFileSync(await dl.path(), 'utf8'), /n\s+3/);
+  });
+
+  await check('signing out revokes the sign-in, clears this browser and tells other tabs', async () => {
+    const other = await context.newPage();
+    await other.goto(url);
+    await other.locator('h1', { hasText: 'Testville' }).waitFor();
+    await page.reload(); // no access token in memory yet
+    await page.locator('#signout').waitFor();
+    await page.click('#signout');
+    await page.locator('#signin').waitFor();
+    await other.locator('#signin').waitFor();
+    assert.equal(await hasSignIn(page), false);
+    assert.equal(box.revoked, 1);
+    await other.close();
+  });
+
+  await check('signs in with a pasted code, even after the page is reopened', async () => {
+    box.codes = [];
+    await page.click('summary');
+    await page.click('#getCode');
+    assert.ok(!(await page.locator('#codeLink a').getAttribute('href')).includes('redirect_uri'));
+    await page.reload();
+    await page.fill('#code', ' PASTED ');
+    await page.click('#codeForm button');
+    await page.locator('h1', { hasText: 'Data' }).waitFor(); // back on the page they signed out from
+    await page.goto(url + '#today');
+    await today();
+    assert.deepEqual(box.codes.map((c) => [c.code, c.redirect]), [['PASTED', null]]);
+  });
+
+  await check('asks to sign in again only when Dropbox has ended the sign-in', async () => {
+    box.mode = 'revoked';
+    await page.reload();
+    await page.locator('#signin').waitFor();
+    assert.match(await page.locator('.signin .err').first().textContent(), /ended this sign-in/);
+    assert.equal(await hasSignIn(page), false);
+  });
+
+  await check('no script errors or blocked requests', async () => assert.deepEqual(problems, []));
+  await browser.close();
+  server.close();
+  process.exit(failed ? 1 : 0);
+})();

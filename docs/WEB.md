@@ -38,6 +38,15 @@ No build step: the page is plain HTML, CSS and JavaScript modules.
 2. Under **OAuth 2 › Redirect URIs**, add `https://<your subdomain>/` (with the trailing slash) and click Add.
 3. Copy the **App key** from the same page; the web page asks for it once per browser.
 
+### Signing in, and staying signed in
+- The sign-in lasts until you sign out, or remove the app in your Dropbox account settings. If Dropbox is busy or the
+  network is down, the page says so and keeps the sign-in.
+- **iPad or iPhone:** use Share › **Add to Home Screen**, then sign in from that icon. Safari clears what a site has
+  stored after 7 days of Safari use without a visit, which would sign you out of a normal tab.
+- A private window, or a browser set to clear site data on closing, forgets the sign-in each time.
+- If the redirect sign-in doesn't work, open **Trouble signing in? Use a code instead** and paste the code Dropbox shows.
+  That way needs no Redirect URI.
+
 ### Phone
 Settings › **Sync to web** on, then **Sync now**. The first sync can take a few runs if there is a lot of history;
 it carries on by itself on Wi-Fi.
@@ -45,9 +54,13 @@ it carries on by itself on Wi-Fi.
 ## Privacy
 - The repo holds code only: no data, no place names, no Dropbox key, no domain.
 - `_headers` sets a strict Content-Security-Policy (only Dropbox, jsDelivr, DuckDB's extension host, RainViewer and
-  OpenStreetMap tiles), no referrer, and `noindex`.
-- Sign out on a shared computer removes the sign-in and this browser's copy of the data.
+  OpenStreetMap tiles), no referrer, and `noindex`. The one exception is OpenStreetMap's map tiles, which are refused
+  without a referrer: they are sent the site's address and nothing else.
+- Sign out on a shared computer cancels the sign-in at Dropbox and removes this browser's copy of the data.
 
 ## Changing the page
 Edit files in `web/`, open a PR, merge. To try it locally, serve `web/` on `http://localhost:<port>/` and add that
 address as another Redirect URI in the Dropbox app.
+
+`node tools/web_test/web_test.cjs` drives the page in Chromium against a pretend Dropbox (needs Playwright): signing in
+both ways, staying signed in through errors, signing out, Forecast check and the Data page. It uses no real account.

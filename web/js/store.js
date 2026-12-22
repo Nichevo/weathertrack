@@ -7,47 +7,42 @@ let dbp = null;
 
 function idb() {
   if (!dbp) {
-    dbp = new Promise((ok, fail) => {
+    const open = new Promise((ok, fail) => {
       const req = indexedDB.open(DB_NAME, 1);
       req.onupgradeneeded = () => req.result.createObjectStore('files');
-      req.onsuccess = () => ok(req.result);
+      req.onsuccess = () => {
+        // The browser can close the store by itself (Safari does in the background): open it again next time.
+        req.result.onclose = () => { dbp = null; };
+        ok(req.result);
+      };
       req.onerror = () => fail(req.error);
     }).catch(() => null); // private browsing: carry on without the cache
+    // Never let a stuck store hold up the page.
+    dbp = Promise.race([open, new Promise((ok) => setTimeout(() => ok(null), 4000))]);
   }
   return dbp;
 }
 
-async function cacheGet(key) {
+/** Runs one step on the store and gives its result, or null if the store can't do it (full, closed, private browsing). */
+async function withStore(mode, step) {
   const db = await idb();
   if (!db) return null;
   return new Promise((ok) => {
-    const req = db.transaction('files').objectStore('files').get(key);
-    req.onsuccess = () => ok(req.result || null);
-    req.onerror = () => ok(null);
+    try {
+      const tx = db.transaction('files', mode);
+      const req = step(tx.objectStore('files'));
+      tx.oncomplete = () => ok(req.result ?? null);
+      tx.onerror = tx.onabort = () => ok(null);
+    } catch {
+      dbp = null;
+      ok(null);
+    }
   });
 }
 
-async function cachePut(key, value) {
-  const db = await idb();
-  if (!db) return;
-  await new Promise((ok) => {
-    const tx = db.transaction('files', 'readwrite');
-    tx.objectStore('files').put(value, key);
-    tx.oncomplete = ok;
-    tx.onerror = ok;
-  });
-}
-
-export async function clearCache() {
-  const db = await idb();
-  if (!db) return;
-  await new Promise((ok) => {
-    const tx = db.transaction('files', 'readwrite');
-    tx.objectStore('files').clear();
-    tx.oncomplete = ok;
-    tx.onerror = ok;
-  });
-}
+const cacheGet = (key) => withStore('readonly', (s) => s.get(key));
+const cachePut = (key, value) => withStore('readwrite', (s) => s.put(value, key));
+export const clearCache = () => withStore('readwrite', (s) => s.clear());
 
 export async function gunzip(buf) {
   const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
