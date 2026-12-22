@@ -7,6 +7,7 @@ import app.weathertrack.core.accuracy.ObsHour
 import app.weathertrack.core.accuracy.RunHour
 import app.weathertrack.core.openmeteo.OpenMeteoParser
 import app.weathertrack.core.openmeteo.OpenMeteoUrls
+import app.weathertrack.core.util.SyncWindow
 import app.weathertrack.data.db.AppDatabase
 import app.weathertrack.data.db.ObservedHourEntity
 import app.weathertrack.data.db.PlaceEntity
@@ -84,8 +85,9 @@ class ForecastCheckRepository(
         // so the past three months get them too.
         val backfilled = prefs.getBoolean("wind_cloud_${place.id}", false)
         val first = dao.observedCount(place.id) == 0 || dao.runCount(place.id) == 0 || !backfilled
-        val days = if (first) FIRST_DAYS else LATER_DAYS
         val nowSec = System.currentTimeMillis() / 1000
+        // Reaches back past the last sync, so a week or more without one leaves no gap.
+        val days = if (first) FIRST_DAYS else SyncWindow.daysSince(prefs.getLong("synced_${place.id}", 0L) / 1000, nowSec, LATER_DAYS, FIRST_DAYS)
 
         val obs = fetch(place, OpenMeteoUrls.pastHours(place.latitude, place.longitude, days), ENDPOINT_PAST, onWait)
         // Only hours that have finished count as actuals.

@@ -210,11 +210,13 @@ fun SettingsScreen(
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
             Section("Backup to Dropbox")
-            BackupSection(s.backupWeekly) { on -> repo.update { it.copy(backupWeekly = on) } }
+            // Bumped when Dropbox is connected or disconnected, so Sync to web below shows the change straight away.
+            var dropboxChange by remember { mutableStateOf(0) }
+            BackupSection(s.backupWeekly, { on -> repo.update { it.copy(backupWeekly = on) } }, { dropboxChange++ })
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
             Section("Sync to web")
-            WebSyncSection(s.webSync) { on -> repo.update { it.copy(webSync = on) } }
+            androidx.compose.runtime.key(dropboxChange) { WebSyncSection(s.webSync) { on -> repo.update { it.copy(webSync = on) } } }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
             Section("Background refresh")
@@ -230,7 +232,12 @@ fun SettingsScreen(
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            TextButtonReset { repo.update { AppSettings() } }
+            Note("Reset keeps your Dropbox backup, Sync to web and learned comfort points as they are.")
+            TextButtonReset {
+                repo.update {
+                    AppSettings(backupWeekly = it.backupWeekly, webSync = it.webSync, learnedChilly = it.learnedChilly, learnedWarm = it.learnedWarm)
+                }
+            }
         }
     }
 }

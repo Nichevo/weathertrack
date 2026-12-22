@@ -35,7 +35,7 @@ fun SourcesCard(v: SourceView, zone: ZoneId) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("All sources", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text("Rain in the next 6 hours: blend ${Format.pct(peak.rainChance)} around ${Format.time(peak.time, zone)}",
+            Text("Rain in the next 6 hours: blend ${Format.pct(peak.rainChance)} around ${Format.time(maxOf(peak.time - 3600, now), zone)}",
                 fontWeight = FontWeight.Medium)
             Text("${bySource.size} sources range from ${Format.pct(bySource.firstOrNull()?.value)} to ${Format.pct(bySource.lastOrNull()?.value)}" +
                 (main?.let { ". Main forecast says ${Format.pct(it)}" } ?: ""), style = MaterialTheme.typography.bodyMedium)

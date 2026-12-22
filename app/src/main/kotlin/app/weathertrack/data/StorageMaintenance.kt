@@ -68,7 +68,8 @@ class StorageMaintenance(private val context: Context, private val db: AppDataba
         var saved = 0L
         val before = now - Storage.COMPRESS_AFTER_DAYS * day
         while (true) {
-            val batch = raw.uncompressed(before, 100)
+            // Rows over about 2 MB can't be read on Android, so they stay as they are.
+            val batch = raw.uncompressed(before, 25)
             if (batch.isEmpty()) break
             db.withTransaction {
                 batch.forEach { row ->

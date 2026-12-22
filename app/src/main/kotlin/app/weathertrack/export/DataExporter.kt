@@ -57,20 +57,39 @@ class DataExporter(private val context: Context, private val db: AppDatabase) {
         rows
     }
 
-    /** Copies the whole database file to [uri], after flushing the write-ahead log. */
+    /** Copies the whole database to [uri]. Returns its size in bytes. */
     suspend fun exportSqlite(uri: Uri): Long = withContext(Dispatchers.IO) {
-        db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
-        val file = context.getDatabasePath(AppDatabase.NAME)
         val out = context.contentResolver.openOutputStream(uri, "wt") ?: error("Can't open file for writing")
-        out.use { o -> file.inputStream().use { it.copyTo(o) } }
+        out.use { copyDatabase(it) }
     }
 
     /** Writes a gzipped copy of the whole database to [out] (for backups). Returns its size in bytes. */
     suspend fun snapshotGzip(out: java.io.File): Long = withContext(Dispatchers.IO) {
+        java.util.zip.GZIPOutputStream(out.outputStream().buffered()).use { copyDatabase(it) }
+        out.length()
+    }
+
+    /**
+     * Writes a consistent copy of the live database to [out], even if a refresh stores a forecast meanwhile.
+     * Android 11 on has SQLite's own snapshot (VACUUM INTO); older versions, or a phone without room for
+     * the extra file, copy the database file while holding off other writes.
+     */
+    private fun copyDatabase(out: java.io.OutputStream): Long {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val copy = java.io.File.createTempFile("snapshot", ".db", context.cacheDir)
+            try {
+                val made = runCatching {
+                    copy.delete()
+                    db.openHelper.writableDatabase.execSQL("VACUUM INTO '${copy.path.replace("'", "''")}'")
+                }.onFailure { android.util.Log.w("Export", "VACUUM INTO failed, copying the file instead", it) }.isSuccess
+                if (made) return copy.inputStream().use { it.copyTo(out) }
+            } finally {
+                copy.delete()
+            }
+        }
         db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
         val file = context.getDatabasePath(AppDatabase.NAME)
-        java.util.zip.GZIPOutputStream(out.outputStream().buffered()).use { z -> file.inputStream().use { it.copyTo(z) } }
-        out.length()
+        return db.runInTransaction(java.util.concurrent.Callable { file.inputStream().use { it.copyTo(out) } })
     }
 
     /**

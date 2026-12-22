@@ -47,7 +47,8 @@ class MapTest {
         val b = RainGrid.points(0.0, 0.0, 10.0, 2)
         val one = """{"minutely_15":{"time":[0,900],"precipitation":[0.2,0.0]},"hourly":{"time":[0],"weather_code":[61]}}"""
         val g = OpenMeteoParser.parseRainGrid("[$one,$one,$one,$one]", b)
-        assertEquals(listOf(0L, 900L), g.times)
+        // Open-Meteo's 0.2 mm at time 0 fell in the 15 minutes before it, so that step starts at -900.
+        assertEquals(listOf(-900L, 0L), g.times)
         assertEquals(0.8, g.rateAt(0.0, 0.0, 0)!!, 1e-9)
     }
 

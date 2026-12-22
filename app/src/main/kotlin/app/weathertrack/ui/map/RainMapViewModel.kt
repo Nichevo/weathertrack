@@ -266,6 +266,7 @@ class RainMapViewModel(
     private var gridJob: Job? = null
     private var pressureJob: Job? = null
     private var clockJob: Job? = null
+    private var refreshedAtMs = 0L
     /** Where each kind of view was, so switching between near, wide and world layers comes back to it. */
     private val views = HashMap<MapView, Viewport>()
 
@@ -286,8 +287,20 @@ class RainMapViewModel(
         }
     }
 
+    /** The map came back on screen: "Now" may be hours old, since the app can stay in memory that long. */
+    fun onShown() {
+        if (refreshedAtMs > 0 && System.currentTimeMillis() - refreshedAtMs > 5 * 60_000) refresh()
+    }
+
+    /** The map left the screen: no point animating it. */
+    fun onHidden() {
+        playJob?.cancel()
+        _state.update { it.copy(playing = false) }
+    }
+
     /** Reloads everything the current layer needs. */
     fun refresh() {
+        refreshedAtMs = System.currentTimeMillis()
         viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
             when (_state.value.layer) {

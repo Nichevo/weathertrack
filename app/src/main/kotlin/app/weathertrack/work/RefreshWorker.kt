@@ -29,7 +29,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         // Every forecast source for the selected place, and for any place set to save them, so their
         // records build up for the blend and the source scores.
         for (place in places.filter { container.places.savesSources(it.id) }) {
-            runCatching { container.sources.refresh(place, container.weather.cachedForecast(place), "background") }
+            runCatching { container.sources.refresh(place, container.weather.issuedForecast(place), "background") }
                 .onFailure { Log.w(TAG, "Sources refresh failed for place ${place.id}", it) }
         }
         // Actuals, earlier runs, home climate and archive history for every saved place, so each one's

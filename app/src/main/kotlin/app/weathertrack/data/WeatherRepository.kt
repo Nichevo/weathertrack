@@ -27,8 +27,15 @@ class WeatherRepository(
     private val rawDao = db.rawPullDao()
     private val forecastDao = db.forecastDao()
 
-    /** Latest successfully stored forecast for a place, parsed from its raw JSON. Works offline. */
-    suspend fun cachedForecast(place: PlaceEntity): StoredForecast? {
+    /**
+     * Latest successfully stored forecast for a place, parsed from its raw JSON. Works offline. Each hour's
+     * rain and gusts are for the hour that starts then (see [app.weathertrack.core.model.Forecast.startingHours]).
+     */
+    suspend fun cachedForecast(place: PlaceEntity): StoredForecast? =
+        issuedForecast(place)?.let { it.copy(forecast = it.forecast.startingHours()) }
+
+    /** Same, with Open-Meteo's own times (rain for the hour that ends then), for records and scoring. */
+    suspend fun issuedForecast(place: PlaceEntity): StoredForecast? {
         val pull = rawDao.latest(place.id, SOURCE, ENDPOINT_FORECAST) ?: return null
         return runCatching { StoredForecast(OpenMeteoParser.parseForecast(pull.text), pull.fetchedAt, pull.id) }.getOrNull()
     }
@@ -109,7 +116,7 @@ class WeatherRepository(
             id
         }
         onForecastStored()
-        return StoredForecast(forecast, result.fetchedAtMs, pullId)
+        return StoredForecast(forecast.startingHours(), result.fetchedAtMs, pullId)
     }
 
     /** Searches places by name. The raw response is stored too. */

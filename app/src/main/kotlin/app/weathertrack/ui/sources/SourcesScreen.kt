@@ -59,6 +59,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -111,16 +113,23 @@ class SourcesViewModel(
 
     private var job: Job? = null
     private var loads = 0
+    private var loadedAtMs = 0L
+
+    /** The page came back on screen: load again if what it shows is getting old. */
+    fun onShown() {
+        if (loadedAtMs > 0 && System.currentTimeMillis() - loadedAtMs > 15 * 60_000) load(force = false)
+    }
 
     /** Loads the selected place, cancelling any earlier load so an old place can't overwrite a newer one. */
     fun load(force: Boolean) {
         job?.cancel()
+        loadedAtMs = System.currentTimeMillis()
         val mine = ++loads
         job = viewModelScope.launch {
             val place = places.selected() ?: return@launch
             _state.update { it.copy(place = place, view = if (it.place?.id == place.id) it.view else null, loading = true) }
             try {
-                runCatching { sources.refresh(place, weather.cachedForecast(place), if (force) "manual" else "sources", force) }
+                runCatching { sources.refresh(place, weather.issuedForecast(place), if (force) "manual" else "sources", force) }
                 val from = System.currentTimeMillis() / 1000 - 60 * 86400L
                 val obs = runCatching { check.observed(place.id, from) }.getOrDefault(emptyList())
                 val view = runCatching { sources.view(place.id, Format.zone(place.timezone), obs, check.reports(place.id, from)) }.getOrNull()
@@ -261,6 +270,7 @@ private fun hoursLabel(l: Lead): String = when (l) {
 @Composable
 fun SourcesScreen(vm: SourcesViewModel = viewModel(factory = SourcesViewModel.Factory)) {
     val s by vm.state.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onShown() }
     var measure by remember { mutableStateOf(Measure.RAIN) }
     // Opens on the overview: how the blend is doing in each area, at a glance.
     var overview by remember { mutableStateOf(true) }

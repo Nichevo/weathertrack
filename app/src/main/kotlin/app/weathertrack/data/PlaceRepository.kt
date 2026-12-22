@@ -3,6 +3,7 @@ package app.weathertrack.data
 import android.content.Context
 import android.location.Geocoder
 import app.weathertrack.core.model.GeoPlace
+import app.weathertrack.core.map.RainOutlooks.distanceKm
 import app.weathertrack.data.db.PlaceDao
 import app.weathertrack.data.db.PlaceEntity
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +74,10 @@ class PlaceRepository(context: Context, private val dao: PlaceDao) {
     /**
      * Creates or moves the "My location" place. Coordinates are rounded to about 1 km. The place is
      * named after the suburb, looked up on the phone (Android Geocoder), so no extra API call is made.
+     *
+     * Each place's forecasts and history belong to where it is, so a move of more than [MOVED_KM] doesn't
+     * drag the old spot's record along: the old spot stays as a saved place, and "My location" becomes a
+     * new place, or the saved one that is already there (such as home, when you get back).
      */
     suspend fun setDeviceLocation(latitude: Double, longitude: Double): Long {
         val lat = Math.round(latitude * 100) / 100.0
@@ -88,6 +93,23 @@ class PlaceRepository(context: Context, private val dao: PlaceDao) {
                     latitude = lat, longitude = lon, timezone = null, isDeviceLocation = true,
                 )
             )
+        } else if (distanceKm(existing.latitude, existing.longitude, lat, lon) > MOVED_KM) {
+            val here = dao.all().filter { it.id != existing.id }
+                .minByOrNull { distanceKm(it.latitude, it.longitude, lat, lon) }
+                ?.takeIf { distanceKm(it.latitude, it.longitude, lat, lon) <= SAME_KM }
+            dao.update(existing.copy(isDeviceLocation = false, name = if (existing.name == "My location") "Earlier location" else existing.name))
+            if (here != null) {
+                dao.update(here.copy(isDeviceLocation = true))
+                here.id
+            } else {
+                dao.insert(
+                    PlaceEntity(
+                        name = name, region = region, country = area?.third, countryCode = null,
+                        latitude = lat, longitude = lon, timezone = null, isDeviceLocation = true,
+                        sortOrder = (dao.all().maxOfOrNull { it.sortOrder } ?: 0) + 1,
+                    )
+                )
+            }
         } else {
             dao.update(existing.copy(latitude = lat, longitude = lon, name = name, region = region ?: existing.region))
             existing.id
@@ -107,12 +129,17 @@ class PlaceRepository(context: Context, private val dao: PlaceDao) {
 
     suspend fun delete(place: PlaceEntity) {
         dao.delete(place)
+        setSaveSources(place.id, false)
         if (_selectedId.value == place.id) {
             dao.all().firstOrNull()?.let { select(it.id) }
         }
     }
 
     companion object {
+        /** Moves up to this far shift the phone's place; further ones start another place. */
+        private const val MOVED_KM = 20.0
+        /** A saved place this close is taken as the same spot. */
+        private const val SAME_KM = 3.0
         private const val KEY_SELECTED = "selected_place_id"
         private const val KEY_SOURCE_PLACES = "source_places"
     }

@@ -2,6 +2,7 @@ package app.weathertrack.backup
 
 import android.content.Context
 import android.util.Base64
+import app.weathertrack.core.util.DropboxAnswers
 import app.weathertrack.export.DataExporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,13 +26,35 @@ import java.security.SecureRandom
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 
-data class BackupStatus(val connected: Boolean, val appKey: String, val lastAtMs: Long, val lastResult: String?)
+data class BackupStatus(
+    val connected: Boolean,
+    val appKey: String,
+    val lastAtMs: Long,
+    val lastResult: String?,
+    /** Dropbox ended the sign-in (unlinked there, or the app was deleted), so it needs connecting again. */
+    val signInEnded: Boolean = false,
+    /** Connect was tapped and Dropbox's code hasn't been pasted yet. */
+    val waitingForCode: Boolean = false,
+)
+
+/** An error answer from Dropbox. [body] is its explanation. */
+class DropboxError(val code: Int, val body: String) : Exception("Dropbox $code: ${body.take(200)}")
+
+/** Dropbox no longer accepts this phone's sign-in. */
+class DropboxSignedOut : Exception("Dropbox has ended this phone's sign-in. Connect Dropbox again in Settings.")
 
 /**
  * Backs the whole database up to the user's own Dropbox app (App folder access, PKCE, no secret).
  * The app key is typed into Settings and kept with the tokens in private app storage, never in the code.
  */
-class DropboxBackup(private val context: Context, private val exporter: DataExporter) {
+class DropboxBackup(
+    private val context: Context,
+    private val exporter: DataExporter,
+    /** Called once when Dropbox ends the sign-in. */
+    private val onSignInEnded: () -> Unit = {},
+    /** Called after each new sign-in, which may be to another account or app folder. */
+    private val onConnected: () -> Unit = {},
+) {
     private val prefs = context.getSharedPreferences("dropbox", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
     private val client = OkHttpClient.Builder()
@@ -42,6 +65,8 @@ class DropboxBackup(private val context: Context, private val exporter: DataExpo
         appKey = prefs.getString(KEY, "") ?: "",
         lastAtMs = prefs.getLong(LAST_AT, 0L),
         lastResult = prefs.getString(LAST_RESULT, null),
+        signInEnded = prefs.getBoolean(ENDED, false),
+        waitingForCode = prefs.getString(VERIFIER, null) != null,
     )
 
     /** Step 1: the Dropbox page to open. Dropbox then shows a code to paste back into the app. */
@@ -64,20 +89,39 @@ class DropboxBackup(private val context: Context, private val exporter: DataExpo
                 .add("code_verifier", verifier).add("client_id", key).build()
             val o = post(TOKEN_URL, body, null)
             val refresh = o.str("refresh_token") ?: error("Dropbox gave no refresh token")
-            prefs.edit().putString(REFRESH, refresh).remove(VERIFIER).apply()
+            prefs.edit().putString(REFRESH, refresh).remove(VERIFIER).remove(ENDED).remove(LAST_RESULT).apply()
+            onConnected()
         }
     }
 
     fun disconnect() {
-        prefs.edit().remove(REFRESH).remove(VERIFIER).apply()
+        prefs.edit().remove(REFRESH).remove(VERIFIER).remove(ENDED).apply()
     }
 
     /** A short-lived access token (about 4 hours). Shared with [app.weathertrack.websync.WebSync]. */
     internal fun accessToken(): String {
         val key = prefs.getString(KEY, null) ?: error("No app key")
-        val refresh = prefs.getString(REFRESH, null) ?: error("Not connected to Dropbox")
+        val refresh = prefs.getString(REFRESH, null)
+            ?: if (prefs.getBoolean(ENDED, false)) throw DropboxSignedOut() else error("Not connected to Dropbox")
         val body = FormBody.Builder().add("grant_type", "refresh_token").add("refresh_token", refresh).add("client_id", key).build()
-        return post(TOKEN_URL, body, null).str("access_token") ?: error("Dropbox gave no access token")
+        val answer = try {
+            post(TOKEN_URL, body, null)
+        } catch (e: DropboxError) {
+            // Only this answer means the sign-in is over. Anything else (no network, a busy server) is
+            // tried again later with the same sign-in, which doesn't expire by itself.
+            if (!DropboxAnswers.signInEnded(e.code, e.body)) throw e
+            endSignIn(refresh)
+            throw DropboxSignedOut()
+        }
+        return answer.str("access_token") ?: error("Dropbox gave no access token")
+    }
+
+    /** Forgets the dead sign-in (unless a newer one has replaced it) and says so once. */
+    @Synchronized
+    private fun endSignIn(dead: String) {
+        if (prefs.getString(REFRESH, null) != dead) return
+        prefs.edit().remove(REFRESH).putBoolean(ENDED, true).apply()
+        onSignInEnded()
     }
 
     /** Uploads a gzipped copy of the database and keeps the newest [KEEP] backups. */
@@ -135,7 +179,7 @@ class DropboxBackup(private val context: Context, private val exporter: DataExpo
         val req = Request.Builder().url("$CONTENT/files/download").header("Authorization", "Bearer $token")
             .header("Dropbox-API-Arg", arg).post(ByteArray(0).toRequestBody(null)).build()
         client.newCall(req).execute().use { r ->
-            if (!r.isSuccessful) error("Dropbox ${r.code}: ${r.body?.string().orEmpty().take(200)}")
+            if (!r.isSuccessful) throw DropboxError(r.code, r.body?.string().orEmpty())
             val body = r.body ?: error("Empty download")
             to.outputStream().use { out -> body.byteStream().use { it.copyTo(out) } }
         }
@@ -203,7 +247,7 @@ class DropboxBackup(private val context: Context, private val exporter: DataExpo
 
     private fun parse(r: okhttp3.Response): JsonObject {
         val text = r.body?.string().orEmpty()
-        if (!r.isSuccessful) error("Dropbox ${r.code}: ${text.take(200)}")
+        if (!r.isSuccessful) throw DropboxError(r.code, text)
         return if (text.isBlank() || text == "null") JsonObject(emptyMap()) else json.parseToJsonElement(text).jsonObject
     }
 
@@ -213,8 +257,13 @@ class DropboxBackup(private val context: Context, private val exporter: DataExpo
         content("$CONTENT/files/upload", token, arg, bytes.toRequestBody("application/octet-stream".toMediaType()))
     }
 
-    /** The file at [path], or null if there is none. */
-    internal fun downloadOrNull(token: String, path: String, to: File): Boolean = runCatching { download(token, path, to) }.isSuccess
+    /** Downloads the file at [path], or returns false if Dropbox has no such file. Any other problem is thrown. */
+    internal fun downloadIfThere(token: String, path: String, to: File): Boolean = try {
+        download(token, path, to)
+        true
+    } catch (e: DropboxError) {
+        if (DropboxAnswers.notFound(e.code, e.body)) false else throw e
+    }
 
     private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
     private fun b64(b: ByteArray) = Base64.encodeToString(b, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
@@ -223,6 +272,7 @@ class DropboxBackup(private val context: Context, private val exporter: DataExpo
         private const val KEY = "app_key"
         private const val VERIFIER = "verifier"
         private const val REFRESH = "refresh_token"
+        private const val ENDED = "sign_in_ended"
         private const val LAST_AT = "last_at"
         private const val LAST_RESULT = "last_result"
         private const val LAST_TEST = "last_test"
@@ -241,7 +291,9 @@ class BackupWorker(context: android.content.Context, params: androidx.work.Worke
     override suspend fun doWork(): Result {
         val container = (applicationContext as app.weathertrack.WeatherApp).container
         if (!container.settings.current.backupWeekly || !container.backup.status().connected) return Result.success()
-        return if (container.backup.backupNow().isSuccess) Result.success() else Result.retry()
+        // A few tries, then leave it to next week's run (Settings shows why it failed).
+        return if (container.backup.backupNow().isSuccess || runAttemptCount >= 3 || !container.backup.status().connected) Result.success()
+        else Result.retry()
     }
 
     companion object {

@@ -37,7 +37,7 @@ fun WebSyncSection(on: Boolean, onChange: (Boolean) -> Unit) {
     var status by remember { mutableStateOf(web.status()) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    val connected = container.backup.status().connected
+    val dropbox = container.backup.status()
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
@@ -45,8 +45,10 @@ fun WebSyncSection(on: Boolean, onChange: (Boolean) -> Unit) {
                 "on a PC or iPad. Today's summary goes up after each refresh on Wi-Fi; the full data once a day.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (!connected) {
-            Text("Connect Dropbox above first.", style = MaterialTheme.typography.bodySmall)
+        if (!dropbox.connected) {
+            Text(if (dropbox.signInEnded) "Paused: Dropbox has ended this phone's sign-in. Connect it again above." else "Connect Dropbox above first.",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (dropbox.signInEnded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             return@Column
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

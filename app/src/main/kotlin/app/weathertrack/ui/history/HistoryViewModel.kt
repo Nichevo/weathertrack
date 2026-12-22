@@ -82,6 +82,7 @@ class HistoryViewModel(
         val place = places.selected() ?: return
         userPickedMonth = false
         allObs = null
+        syncJob?.cancel() // a download for the last place would hold this one up
         _state.update { HistoryState(place = place, measure = it.measure, span = it.span, showYears = it.showYears, showNormal = it.showNormal, showDecades = it.showDecades) }
         rangeJob?.cancel()
         rangeJob = viewModelScope.launch {
@@ -100,6 +101,7 @@ class HistoryViewModel(
             last.dayOfMonth < 3 -> YearMonth.from(last).minusMonths(1)
             else -> YearMonth.from(last)
         }
+        if (_state.value.place?.id != place.id) return // another place was picked meanwhile
         _state.update { it.copy(month = month) }
         recompute()
     }
@@ -126,7 +128,7 @@ class HistoryViewModel(
             }.onFailure { e -> _state.update { it.copy(error = e.message ?: "History download failed") } }
             _state.update { it.copy(syncing = false, progress = null, waitSeconds = null) }
             allObs = null
-                            if (userPickedMonth) recompute() else defaultMonth(place)
+            if (userPickedMonth) recompute() else defaultMonth(place)
             refreshSeasons(place)
         }
     }
@@ -180,6 +182,7 @@ class HistoryViewModel(
         val s = _state.value
         val place = s.place ?: return
         val obs = history.month(place.id, s.month.monthValue)
+        if (_state.value.place?.id != place.id || _state.value.month != s.month) return // a newer view is on its way
         if (obs.isEmpty()) {
             _state.update { it.copy(yearOnYear = null, decades = emptyList(), explore = null) }
             return
@@ -194,10 +197,10 @@ class HistoryViewModel(
     }
 
     /** Every stored day for the place, kept while the place and data don't change. */
-    private var allObs: List<DailyObs>? = null
+    private var allObs: Pair<Long, List<DailyObs>>? = null
 
     private suspend fun obs(place: PlaceEntity): List<DailyObs> =
-        allObs ?: history.all(place.id).also { allObs = it }
+        allObs?.takeIf { it.first == place.id }?.second ?: history.all(place.id).also { allObs = place.id to it }
 
     private suspend fun explore() {
         val s = _state.value
@@ -231,7 +234,7 @@ class HistoryViewModel(
     /** Every stored day behind the view, all measures, as CSV. */
     fun rawCsv(): String? {
         val v = _state.value.explore ?: return null
-        return Explorer.rawCsv(allObs ?: return null, v)
+        return Explorer.rawCsv(allObs?.second ?: return null, v)
     }
 
     companion object {

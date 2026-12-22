@@ -25,6 +25,7 @@ data class HourPoint(
 
 /** One 15-minute step, used for the short-term rain nowcast. */
 data class QuarterHourPoint(
+    /** When the step starts: [precipitation] falls between this and 15 minutes later. */
     val time: Long,
     val precipitation: Double?,
 )
@@ -68,7 +69,21 @@ data class Forecast(
     val hourly: List<HourPoint>,
     val quarterHourly: List<QuarterHourPoint>,
     val daily: List<DayPoint>,
-)
+) {
+    /**
+     * The same forecast with each hour's rain, rain chance and gusts being those of the hour that starts
+     * at its time. Open-Meteo gives them for the hour that has just ended, so without this "3 pm" would
+     * show the rain from 2 to 3 pm and "the next 3 hours" would count rain already past. For showing and
+     * for deciding what to take; stored forecasts and the accuracy checks keep Open-Meteo's own times.
+     */
+    fun startingHours(): Forecast {
+        val byTime = hourly.associateBy { it.time }
+        return copy(hourly = hourly.map { h ->
+            val next = byTime[h.time + 3600]
+            h.copy(precipitation = next?.precipitation, precipitationProbability = next?.precipitationProbability, windGusts = next?.windGusts)
+        })
+    }
+}
 
 /** A place found by the geocoding search. */
 data class GeoPlace(

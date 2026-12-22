@@ -12,7 +12,7 @@ import androidx.room.RoomDatabase
         ObservedHourEntity::class, PreviousRunHourEntity::class, UserReportEntity::class,
         SourceHourEntity::class, SourceDayEntity::class, FeelingReportEntity::class,
     ],
-    version = 13,
+    version = AppDatabase.VERSION,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -30,8 +30,8 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "weathertrack.db"
-        /** Keep in step with @Database(version). */
-        const val VERSION = 12
+        /** The schema version: used by @Database above, by the backup check and by the migration tests in CI. */
+        const val VERSION = 13
 
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, NAME)
