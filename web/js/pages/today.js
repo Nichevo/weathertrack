@@ -214,7 +214,8 @@ async function radar(el, p) {
   const L = window.L;
   if (!L) { el.innerHTML = '<p class="muted small">The map library didn\'t load.</p>'; return; }
   const map = L.map(el, { zoomControl: true, attributionControl: true }).setView([p.lat, p.lon], 7);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 12, attribution: '© OpenStreetMap contributors' }).addTo(map);
+  // OpenStreetMap refuses tiles to pages that don't say where they are; this sends the site's address only.
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 12, referrerPolicy: 'strict-origin', attribution: '© OpenStreetMap contributors' }).addTo(map);
   L.circleMarker([p.lat, p.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#ec4647', fillOpacity: 1 }).addTo(map);
   const label = document.getElementById('radarTime');
   const btn = document.getElementById('radarPlay');

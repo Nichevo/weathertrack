@@ -88,6 +88,9 @@ class HomeViewModel(
     private val _state = MutableStateFlow(HomeState())
     val state: StateFlow<HomeState> = _state
     private var refreshJob: Job? = null
+    private var refreshingPlace: Long? = null
+    private var loadJob: Job? = null
+    private var loadedAtMs = 0L
 
     init {
         viewModelScope.launch {
@@ -108,9 +111,16 @@ class HomeViewModel(
 
     /** Shows the cached forecast immediately, then refreshes if it is older than 20 minutes. */
     fun load() {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadedAtMs = System.currentTimeMillis()
+        loadJob = viewModelScope.launch {
             placeRepo.ensureDefaults()
             val place = placeRepo.selected() ?: return@launch
+            // A download for the place you just left must not hold up this one.
+            if (refreshingPlace != place.id && refreshJob?.isActive == true) {
+                refreshJob?.cancel()
+                _state.update { it.copy(loading = false) }
+            }
             val cached = weather.cachedForecast(place)
             _state.update {
                 val same = it.place?.id == place.id
@@ -132,6 +142,15 @@ class HomeViewModel(
             launch { loadExtras(place) }
             loadBands(place)
         }
+    }
+
+    /**
+     * Today came back on screen. The app can stay in memory for hours, so pick up the forecast the
+     * background refresh has stored since (or fetch one) and work out "the next 3 hours" from now.
+     */
+    fun onShown() {
+        if (loadedAtMs == 0L) return // the first load is on its way
+        if (System.currentTimeMillis() - loadedAtMs > 5 * 60_000) load() else recompute()
     }
 
     private suspend fun loadRadar(place: PlaceEntity) {
@@ -190,7 +209,7 @@ class HomeViewModel(
     /** Pulls every forecast source (when due), then scores them and blends. */
     private suspend fun loadSources(place: PlaceEntity) {
         val now = System.currentTimeMillis() / 1000
-        runCatchingCancellable { sources.refresh(place, weather.cachedForecast(place), "app") }
+        runCatchingCancellable { sources.refresh(place, weather.issuedForecast(place), "app") }
         val view = runCatchingCancellable {
             val from = now - 60 * 86400L
             sources.view(place.id, Format.zone(place.timezone), forecastCheck.observed(place.id, from), forecastCheck.reports(place.id, from))
@@ -281,7 +300,7 @@ class HomeViewModel(
             app.weathertrack.core.comfort.Comfort.summary(forecastCheck.feelings(place.id, System.currentTimeMillis() / 1000 - 3 * 365 * 86400L), zone)
         }.getOrDefault(emptyList())
         if (_state.value.place?.id == place.id) _state.update { it.copy(comfort = lines) }
-        val pollen = runCatchingCancellable { forecastCheck.pollen(place, weather.cachedForecast(place)?.forecast) }
+        val pollen = runCatchingCancellable { forecastCheck.pollen(place, weather.issuedForecast(place)?.forecast) }
             .onFailure { android.util.Log.w("Home", "Pollen estimate failed", it) }.getOrNull()
         if (_state.value.place?.id == place.id) _state.update { it.copy(pollen = pollen) }
         // Keep the learned comfort points in settings, where the jacket call, alerts and walks read them.
@@ -302,13 +321,17 @@ class HomeViewModel(
 
     fun refresh(trigger: String = "manual") {
         val place = _state.value.place ?: return
-        if (refreshJob?.isActive == true) return
+        if (refreshJob?.isActive == true) {
+            if (refreshingPlace == place.id) return
+            refreshJob?.cancel()
+        }
+        refreshingPlace = place.id
         refreshJob = viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
             launch { loadRadar(place) }
             runCatchingCancellable { weather.refreshForecast(place, trigger) }
-                .onSuccess { fresh -> _state.update { it.copy(stored = fresh, loading = false) } }
-                .onFailure { e -> _state.update { it.copy(loading = false, error = e.message ?: "Refresh failed") } }
+                .onSuccess { fresh -> _state.update { if (it.place?.id == place.id) it.copy(stored = fresh, loading = false) else it } }
+                .onFailure { e -> _state.update { if (it.place?.id == place.id) it.copy(loading = false, error = e.message ?: "Refresh failed") else it } }
             recompute()
         }
     }

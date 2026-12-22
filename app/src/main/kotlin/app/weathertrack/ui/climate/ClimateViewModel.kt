@@ -90,6 +90,7 @@ class ClimateViewModel(
     private suspend fun onPlace() {
         val place = places.selected() ?: return
         userPickedMonth = false
+        syncJob?.cancel() // a download for the last place would hold this one up
         _state.update { ClimateState(place = place, bases = it.bases, energyRange = it.energyRange) }
         rangeJob?.cancel()
         rangeJob = viewModelScope.launch {
@@ -100,8 +101,11 @@ class ClimateViewModel(
     }
 
     private suspend fun reload(place: PlaceEntity, resetMonth: Boolean) {
-        days = climate.days(place.id)
-        energy = climate.energy()
+        val newDays = climate.days(place.id)
+        val newEnergy = climate.energy()
+        if (_state.value.place?.id != place.id) return // another place was picked meanwhile
+        days = newDays
+        energy = newEnergy
         if (resetMonth) {
             val last = days.lastOrNull()?.date
             val month = when {
@@ -149,6 +153,7 @@ class ClimateViewModel(
             val msg = result.fold(
                 onSuccess = { r ->
                     if (r == null) "Couldn't find a date column and a kWh column in that file."
+                    else if (r.days.isEmpty()) "Found the columns, but no days with a date and a kWh value this app can read."
                     else "Imported ${r.days.size} days (${r.days.keys.first()} to ${r.days.keys.last()}) " +
                         "from \"${r.dateColumn}\" and \"${r.valueColumn}\"" +
                         (if (r.rowsSkipped > 0) ", skipped ${r.rowsSkipped} rows." else ".")

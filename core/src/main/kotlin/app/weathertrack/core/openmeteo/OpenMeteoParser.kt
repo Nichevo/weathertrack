@@ -20,6 +20,7 @@ import kotlinx.serialization.json.contentOrNull
 /** Parses raw Open-Meteo JSON (requested with timeformat=unixtime) into model objects. */
 object OpenMeteoParser {
     private val json = Json { ignoreUnknownKeys = true }
+    private const val QUARTER_S = 900L
 
     class ParseException(message: String) : Exception(message)
 
@@ -74,7 +75,8 @@ object OpenMeteoParser {
         val quarter = root.obj("minutely_15")?.let { m ->
             val times = m.longs("time")
             val p = m.doubles("precipitation")
-            times.mapIndexedNotNull { i, time -> time?.let { QuarterHourPoint(it, p.at(i)) } }
+            // Open-Meteo's amount is for the 15 minutes before its time; ours is for the 15 minutes after.
+            times.mapIndexedNotNull { i, time -> time?.let { QuarterHourPoint(it - QUARTER_S, p.at(i)) } }
         } ?: emptyList()
 
         val daily = root.obj("daily")?.let { d ->
@@ -229,7 +231,8 @@ object OpenMeteoParser {
         }
         if (items.size != bounds.rows * bounds.cols) throw ParseException("Expected ${bounds.rows * bounds.cols} points, got ${items.size}")
         val first = items.first()
-        val times = first.obj("minutely_15")?.longs("time")?.filterNotNull() ?: emptyList()
+        // Rain amounts cover the 15 minutes before Open-Meteo's time; steps here are named by their start.
+        val times = first.obj("minutely_15")?.longs("time")?.filterNotNull()?.map { it - QUARTER_S } ?: emptyList()
         val hourTimes = first.obj("hourly")?.longs("time")?.filterNotNull() ?: emptyList()
         return app.weathertrack.core.map.RainGrid(
             north = bounds.north, west = bounds.west, south = bounds.south, east = bounds.east,

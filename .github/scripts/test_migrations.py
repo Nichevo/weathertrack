@@ -48,7 +48,7 @@ def fail(msg):
     failed = True
 
 
-version = int(re.search(r"version = (\d+)", database_src).group(1))
+version = int(re.search(r"const val VERSION = (\d+)", database_src).group(1))
 expected = 1
 for a, b, _ in steps:
     if a != expected or b != a + 1:

@@ -40,6 +40,7 @@ import java.util.concurrent.TimeUnit
 object AlertScheduler {
     private const val ALERTS = "trigger-alerts"
     private const val MORNING = "morning-jacket"
+    private const val MORNING_SET = "morning_set_for"
 
     fun apply(context: Context, s: AppSettings) {
         val wm = WorkManager.getInstance(context)
@@ -55,8 +56,18 @@ object AlertScheduler {
         } else {
             wm.cancelUniqueWork(ALERTS)
         }
-        if (s.notifyMorning) scheduleMorning(context, s.morningTime, ExistingWorkPolicy.REPLACE)
-        else wm.cancelUniqueWork(MORNING)
+        // This runs every time the app starts, and Android starts the app to run the morning check itself.
+        // Replacing the waiting check then would move today's to tomorrow, so only a new time replaces it.
+        val prefs = context.getSharedPreferences("alert_state", Context.MODE_PRIVATE)
+        if (s.notifyMorning) {
+            val time = s.morningTime.toString()
+            val changed = prefs.getString(MORNING_SET, null) != time
+            scheduleMorning(context, s.morningTime, if (changed) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP)
+            if (changed) prefs.edit().putString(MORNING_SET, time).apply()
+        } else {
+            wm.cancelUniqueWork(MORNING)
+            prefs.edit().remove(MORNING_SET).apply()
+        }
     }
 
     fun scheduleMorning(context: Context, at: LocalTime, policy: ExistingWorkPolicy) {

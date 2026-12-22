@@ -2,6 +2,19 @@
 
 Each release adds a section at the top. The app shows the one matching the installed version.
 
+## 1.14 · Bug check and staying signed in
+- Weekly Dropbox backups work again. Since 1.7 each one failed its own check after a database update, so no new weekly backup was kept. Tap Back up now once after updating.
+- The phone stays connected to Dropbox unless Dropbox itself ends the sign-in. If that happens you get one notification, and Settings says so with a button to connect again. The box for the Dropbox code now survives switching apps to copy it.
+- The web page keeps its sign-in when Dropbox or the network is having trouble, instead of asking you to sign in again. Signing out there now also cancels that sign-in at Dropbox, and other tabs follow. If the normal sign-in won't work, you can use a code instead.
+- On an iPad, add the web page to the Home Screen and sign in from that icon: Safari can forget the sign-in in a normal tab after about a week without a visit.
+- Sync to web no longer misses days after the phone has been offline a while, and monthly files keep growing through the month. The next sync fills any gaps still on the phone.
+- Rain times are right: hourly rain was shown up to an hour late and 15-minute rain 15 minutes late, because Open-Meteo gives rain for the time just before each stamp.
+- Today, the map and Sources refresh when you come back to the app after a while, and the map stops animating in the background.
+- The morning alert is no longer pushed back when the app restarts.
+- When My location moves more than 20 km, the old place is kept with its history and a new one is made.
+- Reset settings keeps your Dropbox connection, Sync to web and learned comfort points.
+- Smaller fixes: switching place quickly no longer shows the last place's data, map tiles wait before retrying when offline, an empty power file no longer crashes the import, and a database copy taken during a refresh is complete.
+
 ## 1.13 · Sync to web, for a PC or iPad page
 - New Settings › Sync to web (needs Dropbox connected). It puts your data in the Dropbox app folder, under web, for the WeatherTrack web page on a PC or iPad: a summary of Today for every saved place after each refresh on Wi-Fi, and once a day every table split by day or month, three small Forecast check summaries, a list of the files, and a copy of the whole database.
 - Only files that changed are sent. A file already in Dropbox is never replaced by a smaller one, so forecasts the phone later thins out stay in full in Dropbox. A long first sync carries on in the next run.

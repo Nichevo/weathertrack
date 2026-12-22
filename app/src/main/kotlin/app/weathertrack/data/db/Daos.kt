@@ -19,8 +19,12 @@ interface RawPullDao {
     )
     suspend fun latest(placeId: Long, source: String, endpoint: String): RawPullEntity?
 
-    @Query("SELECT * FROM raw_pull WHERE url = :url AND http_status = 200 ORDER BY fetched_at DESC LIMIT 1")
-    suspend fun latestForUrl(url: String): RawPullEntity?
+    /** The source and endpoint are there for the index: without them this reads every stored response. */
+    @Query(
+        "SELECT * FROM raw_pull WHERE source = :source AND endpoint = :endpoint AND url = :url AND http_status = 200 " +
+            "ORDER BY fetched_at DESC LIMIT 1"
+    )
+    suspend fun latestForUrl(source: String, endpoint: String, url: String): RawPullEntity?
 
     @Query("SELECT COUNT(*) FROM raw_pull")
     fun count(): Flow<Int>
@@ -37,7 +41,7 @@ interface RawPullDao {
     @Query("SELECT id, place_id AS placeId, fetched_at AS fetchedAt FROM raw_pull WHERE source = :source AND endpoint = :endpoint AND fetched_at < :before")
     suspend fun pullsBefore(source: String, endpoint: String, before: Long): List<PullRow>
 
-    @Query("SELECT id, body FROM raw_pull WHERE fetched_at < :before AND body != '' AND body_gz IS NULL LIMIT :limit")
+    @Query("SELECT id, body FROM raw_pull WHERE fetched_at < :before AND body != '' AND body_gz IS NULL AND length(body) < 1900000 LIMIT :limit")
     suspend fun uncompressed(before: Long, limit: Int): List<IdBody>
 
     @Query("UPDATE raw_pull SET body = '', body_gz = :gz WHERE id = :id")

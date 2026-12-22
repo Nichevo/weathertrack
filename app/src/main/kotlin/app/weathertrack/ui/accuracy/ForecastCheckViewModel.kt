@@ -97,16 +97,21 @@ class ForecastCheckViewModel(
 
     private suspend fun onPlace() {
         val place = places.selected() ?: return
+        syncJob?.cancel() // a download for the last place would hold this one up
         _state.update { ForecastCheckState(place = place, period = it.period) }
         reload(place)
         if (!repo.syncedRecently(place.id)) sync()
     }
 
     private suspend fun reload(place: PlaceEntity) {
-        obs = repo.observed(place.id, 0)
-        runs = repo.runs(place.id, 0)
-        issued = repo.issued(place.id, 0, System.currentTimeMillis() / 1000)
+        val newObs = repo.observed(place.id, 0)
+        val newRuns = repo.runs(place.id, 0)
+        val newIssued = repo.issued(place.id, 0, System.currentTimeMillis() / 1000)
         val pulls = repo.storedPulls(place.id)
+        if (_state.value.place?.id != place.id) return // another place was picked meanwhile
+        obs = newObs
+        runs = newRuns
+        issued = newIssued
         _state.update { it.copy(storedPulls = pulls) }
         recompute()
     }
@@ -176,9 +181,9 @@ class ForecastCheckViewModel(
             val weekObs = o.filter { it.time >= System.currentTimeMillis() / 1000 - 8 * 86400L }
             withContext(Dispatchers.Default) { sources.settled(place.id, weekObs) }
         }.getOrDefault(emptyList())
-        val pollen = runCatchingCancellable { repo.pollen(place, weather.cachedForecast(place)?.forecast) }.getOrNull()
+        val pollen = runCatchingCancellable { repo.pollen(place, weather.issuedForecast(place)?.forecast) }.getOrNull()
         _state.update {
-            it.copy(
+            if (it.place?.id != place.id || it.period != s.period) it else it.copy(
                 jacket = result.jacket, rainCalls = result.rainCalls, leads = result.leads, bands = result.bands,
                 reliability = result.reliability, misses = result.misses, actualDays = result.actualDays,
                 firstActual = result.firstActual, tempFan = result.tempFan, rainFan = result.rainFan, reports = result.reports,

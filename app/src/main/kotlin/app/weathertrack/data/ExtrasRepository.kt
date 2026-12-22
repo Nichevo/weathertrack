@@ -87,7 +87,7 @@ class ExtrasRepository(private val http: HttpFetcher, private val rawDao: RawPul
         val items = runCatching { Cap.feed(feed) }.getOrDefault(emptyList())
         return items.mapNotNull { item ->
             // Each CAP document never changes once issued, so a stored copy is reused.
-            val body = rawDao.latestForUrl(item.link)?.text ?: runCatching { http.get(item.link) }.getOrNull()?.also {
+            val body = rawDao.latestForUrl(SOURCE_METSERVICE, ENDPOINT_WARNING_ALERT, item.link)?.text ?: runCatching { http.get(item.link) }.getOrNull()?.also {
                 rawDao.insert(raw(place, ENDPOINT_WARNING_ALERT, it, trigger, SOURCE_METSERVICE))
             }?.takeIf { it.status == 200 }?.body
             body?.let { runCatching { Cap.alert(it, item.link) }.getOrNull() }

@@ -49,13 +49,15 @@ class RainMapRepository(private val http: HttpFetcher, private val rawDao: RawPu
         val lon = Math.round(centerLon / step) * step
         val bounds = RainGrid.points(lat, lon, halfWidthKm, n)
         val key = bounds to layers
-        grids[key]?.takeIf { System.currentTimeMillis() - it.first < 10 * 60_000 }?.let { return it.second }
+        synchronized(grids) { grids[key] }?.takeIf { System.currentTimeMillis() - it.first < 10 * 60_000 }?.let { return it.second }
         val r = http.get(OpenMeteoUrls.rainGrid(bounds.lats, bounds.lons, layerHours = if (layers) LAYER_HOURS else 0))
         rawDao.insert(raw(WeatherRepository.SOURCE, if (layers) "layer_grid" else "rain_grid", lat, lon, r.url, r.fetchedAtMs, r.status, r.durationMs, trigger, r.body))
         if (r.status != 200) throw IOException("Forecast returned HTTP ${r.status}")
         val grid = OpenMeteoParser.parseRainGrid(r.body, bounds)
-        grids[key] = System.currentTimeMillis() to grid
-        while (grids.size > 6) grids.remove(grids.keys.first())
+        synchronized(grids) {
+            grids[key] = System.currentTimeMillis() to grid
+            while (grids.size > 6) grids.remove(grids.keys.first())
+        }
         return grid
     }
 
@@ -65,13 +67,15 @@ class RainMapRepository(private val http: HttpFetcher, private val rawDao: RawPu
         val lat = Math.round(centerLat / step) * step
         val lon = Math.round(centerLon / step) * step
         val bounds = RainGrid.points(lat.coerceIn(-70.0, 70.0), lon, halfWidthKm, n)
-        pressureGrids[bounds]?.takeIf { System.currentTimeMillis() - it.first < 30 * 60_000 }?.let { return it.second }
+        synchronized(pressureGrids) { pressureGrids[bounds] }?.takeIf { System.currentTimeMillis() - it.first < 30 * 60_000 }?.let { return it.second }
         val r = http.get(OpenMeteoUrls.pressureGrid(bounds.lats, bounds.lons))
         rawDao.insert(raw(WeatherRepository.SOURCE, "pressure_grid", lat, lon, r.url, r.fetchedAtMs, r.status, r.durationMs, "map", r.body))
         if (r.status != 200) throw IOException("Pressure returned HTTP ${r.status}")
         val grid = OpenMeteoParser.parseRainGrid(r.body, bounds)
-        pressureGrids[bounds] = System.currentTimeMillis() to grid
-        while (pressureGrids.size > 4) pressureGrids.remove(pressureGrids.keys.first())
+        synchronized(pressureGrids) {
+            pressureGrids[bounds] = System.currentTimeMillis() to grid
+            while (pressureGrids.size > 4) pressureGrids.remove(pressureGrids.keys.first())
+        }
         return grid
     }
 

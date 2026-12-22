@@ -54,6 +54,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.weathertrack.WeatherApp
@@ -81,6 +83,8 @@ private val dayTime = DateTimeFormatter.ofPattern("EEE h:mm a", Locale.ENGLISH)
 @Composable
 fun RainMapScreen(vm: RainMapViewModel = viewModel(factory = RainMapViewModel.Factory)) {
     val s by vm.state.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onShown() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.onHidden() }
     val app = LocalContext.current.applicationContext as WeatherApp
     val tiles = app.container.tiles
     val painter = remember(tiles) { MapPainter(tiles) }

@@ -3,6 +3,7 @@ package app.weathertrack.websync
 import android.content.Context
 import android.net.ConnectivityManager
 import app.weathertrack.backup.DropboxBackup
+import app.weathertrack.core.util.SyncWindow
 import app.weathertrack.data.db.AppDatabase
 import app.weathertrack.export.DataExporter
 import kotlinx.coroutines.Dispatchers
@@ -118,6 +119,7 @@ class WebSync(
                         if (finished) prefs.edit().putBoolean(FULL_SCAN_DONE + spec.name, true).apply()
                     }
                     if (finished) {
+                        prefs.edit().putLong(LAST_COMPLETE, started).apply()
                         for ((name, sql) in SUMMARIES) {
                             progress("summary $name")
                             val file = File(tmp, "summary-$name.csv.gz")
@@ -165,7 +167,7 @@ class WebSync(
 
     /**
      * [timeCol] is epoch seconds. [appendOnly] tables only gain rows for recent times (rows are keyed by
-     * when they were issued), so after the first full pass only the last few days are re-checked.
+     * when they were issued), so after a full pass only the parts since the last complete sync are re-checked.
      */
     private data class TableSpec(val name: String, val timeCol: String?, val grain: Grain, val appendOnly: Boolean = false)
 
@@ -184,9 +186,11 @@ class WebSync(
             // Small tables: the fingerprint is the file's own hash, worked out after writing it.
             return listOf(Candidate("all", 0, "?"))
         }
-        val recheckOnly = spec.appendOnly && parts.isNotEmpty() && prefs.getBoolean(FULL_SCAN_DONE + spec.name, false)
+        val lastComplete = prefs.getLong(LAST_COMPLETE, 0L)
+        val recheckOnly = spec.appendOnly && parts.isNotEmpty() && lastComplete > 0 && prefs.getBoolean(FULL_SCAN_DONE + spec.name, false)
         val where = if (recheckOnly) " WHERE ${spec.timeCol} >= ?" else ""
-        val args: Array<Any?> = if (recheckOnly) arrayOf(System.currentTimeMillis() / 1000 - RECHECK_DAYS * 86_400L) else emptyArray()
+        val args: Array<Any?> =
+            if (recheckOnly) arrayOf(SyncWindow.recheckFrom(lastComplete / 1000, byMonth = spec.grain == Grain.MONTH)) else emptyArray()
         val out = mutableListOf<Candidate>()
         db.openHelper.readableDatabase.query(
             "SELECT ${partExpr(spec)} AS p, COUNT(*) AS n, TOTAL(rowid) AS s FROM ${spec.name}$where GROUP BY p ORDER BY p", args,
@@ -264,11 +268,14 @@ class WebSync(
         }.toString()
 
     private fun loadState(token: String): MutableMap<String, MutableMap<String, Part>> {
-        readLocalState()?.let { return it }
+        // An unreadable local copy (say, a full disk mid-write) falls back to the one in Dropbox.
+        runCatching { readLocalState() }.getOrNull()?.let { return it }
         // A reinstalled phone picks up what is already in Dropbox rather than sending it all again.
         val f = File(context.cacheDir, "websync-remote-manifest.json")
         try {
-            if (backup.downloadOrNull(token, "$ROOT/manifest.json", f)) {
+            // Only "no such file" means starting from nothing. On any other problem the sync stops here and
+            // is tried again, or it would overwrite the manifest and lose track of the older files.
+            if (backup.downloadIfThere(token, "$ROOT/manifest.json", f)) {
                 val root = json.parseToJsonElement(f.readText()).jsonObject
                 val out = mutableMapOf<String, MutableMap<String, Part>>()
                 (root["tables"] as? JsonObject)?.forEach { (table, t) ->
@@ -281,6 +288,14 @@ class WebSync(
             f.delete()
         }
         return mutableMapOf()
+    }
+
+    /** Forgets what was sent, after connecting to Dropbox again: it may be another account or an emptied folder. */
+    fun forgetState() {
+        stateFile.delete()
+        val edit = prefs.edit().remove(LAST_COMPLETE).remove(LAST_DB).remove(LAST_NOW).remove(LAST_RESULT)
+        TABLES.forEach { edit.remove(FULL_SCAN_DONE + it.name) }
+        edit.apply()
     }
 
     private fun readLocalState(): MutableMap<String, MutableMap<String, Part>>? {
@@ -332,10 +347,11 @@ class WebSync(
         private const val LAST_NOW = "last_now"
         private const val LAST_DATA = "last_data"
         private const val LAST_DB = "last_db"
+        /** When the last sync that got through every table began. */
+        private const val LAST_COMPLETE = "last_complete"
         private const val LAST_RESULT = "last_result"
         private const val FULL_SCAN_DONE = "full_scan_"
         private const val SUMMARY_KEY = "_summaries"
-        private const val RECHECK_DAYS = 3L
         private const val SUMMARY_DAYS = 400L
 
         private val TABLES = listOf(

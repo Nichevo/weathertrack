@@ -62,7 +62,14 @@ class AppContainer(app: Application) {
     val climate = ClimateRepository(app, database, archive)
     val forecastCheck = ForecastCheckRepository(app, database, archive)
     val exporter = DataExporter(app, database)
-    val backup = DropboxBackup(app, exporter)
+    val backup: DropboxBackup = DropboxBackup(
+        app, exporter,
+        onSignInEnded = {
+            Notifier.show(app, 600, Notifier.CHANNEL_ALERTS, "Dropbox sign-in has ended",
+                "Backups and Sync to web have stopped. Open Settings › Backup to Dropbox and connect again to restart them.")
+        },
+        onConnected = { forgetWebState() },
+    )
     val tiles = TileStore(app)
     val rainMap = RainMapRepository(http, database.rawPullDao())
     val timeZones = TimeZoneMap(app)
@@ -73,7 +80,8 @@ class AppContainer(app: Application) {
     val updates = UpdateChecker(app, http)
     val storage = StorageMaintenance(app, database)
     val diagnostics = Diagnostics(app, database, storage)
-    val webSync = WebSync(app, database, backup, exporter)
+    val webSync: WebSync = WebSync(app, database, backup, exporter)
+    private fun forgetWebState() = webSync.forgetState()
     private var webPushJob: kotlinx.coroutines.Job? = null
 
     /**

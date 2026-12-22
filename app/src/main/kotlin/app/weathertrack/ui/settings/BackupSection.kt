@@ -32,19 +32,27 @@ import kotlinx.coroutines.launch
  * paste the code Dropbox shows. Nothing about the account is kept in the app's code.
  */
 @Composable
-fun BackupSection(weekly: Boolean, onWeekly: (Boolean) -> Unit) {
+fun BackupSection(weekly: Boolean, onWeekly: (Boolean) -> Unit, onConnectionChange: () -> Unit = {}) {
     val context = LocalContext.current
     val backup = (context.applicationContext as WeatherApp).container.backup
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf(backup.status()) }
     var key by remember { mutableStateOf(status.appKey) }
     var code by remember { mutableStateOf("") }
-    var waitingForCode by remember { mutableStateOf(false) }
+    // Kept with the sign-in, so the code box is still here if Android closed the app while the browser was open.
+    var waitingForCode by remember { mutableStateOf(status.waitingForCode) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!status.connected) {
+            if (status.signInEnded) {
+                Text(
+                    "Dropbox has ended this phone's sign-in, so backups and Sync to web have stopped. " +
+                        "Tap Connect Dropbox to sign in again; your settings and what's already in Dropbox are kept.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+                )
+            }
             Text(
                 "Make a Dropbox app at dropbox.com/developers/apps: Scoped access, App folder, then tick " +
                     "files.content.write and files.content.read under Permissions. Paste its App key here.",
@@ -67,6 +75,7 @@ fun BackupSection(weekly: Boolean, onWeekly: (Boolean) -> Unit) {
                         message = r.fold({ "Connected" }, { "Didn't connect: ${it.message}" })
                         if (r.isSuccess) { waitingForCode = false; code = "" }
                         status = backup.status()
+                        if (r.isSuccess) onConnectionChange()
                     }
                 }) { Text("Finish connecting") }
             }
@@ -85,10 +94,11 @@ fun BackupSection(weekly: Boolean, onWeekly: (Boolean) -> Unit) {
                         val r = backup.backupNow()
                         busy = false
                         message = r.getOrElse { "Backup failed: ${it.message}" }
+                        if (!backup.status().connected) onConnectionChange()
                         status = backup.status()
                     }
                 }) { Text("Back up now") }
-                OutlinedButton(onClick = { backup.disconnect(); status = backup.status(); onWeekly(false) }) { Text("Disconnect") }
+                OutlinedButton(onClick = { backup.disconnect(); status = backup.status(); onWeekly(false); onConnectionChange() }) { Text("Disconnect") }
             }
             OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
                 busy = true
