@@ -5,6 +5,7 @@ import { draw, base } from '../charts.js';
 import { cardError } from '../app.js';
 import { loadTable, loadSummary, partsOf, qWithColumns, exportQuery } from '../db.js';
 import { temporaryLink } from '../dropbox.js';
+import { beforeUpdate } from '../desktop.js';
 
 const ABOUT = {
   forecast_hour: 'Every hourly forecast value as issued, one row per forecast pull and hour',
@@ -23,6 +24,10 @@ const ABOUT = {
 const isoDay = (d) => d.toISOString().slice(0, 10);
 const size = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 let lastSql = '';
+// The text in the SQL box. An update of the Windows app keeps it over the restart.
+let draft = localStorage.getItem('wt.sqlDraft') || '';
+localStorage.removeItem('wt.sqlDraft');
+beforeUpdate(() => { if (draft) localStorage.setItem('wt.sqlDraft', draft); });
 let lastResult = null;
 
 export async function render(el, { now, manifest, place: p }) {
@@ -88,8 +93,10 @@ export async function render(el, { now, manifest, place: p }) {
     'What is loaded': `SELECT table_name, estimated_size AS rows FROM duckdb_tables() ORDER BY 1`,
   };
   el.querySelector('#examples').innerHTML += Object.keys(examples).map((k) => `<option>${esc(k)}</option>`).join('');
-  el.querySelector('#examples').onchange = (e) => { if (examples[e.target.value]) sql.value = examples[e.target.value]; };
-  sql.value = lastSql || examples['Latest forecast for the next day'];
+  el.querySelector('#examples').onchange = (e) => { if (examples[e.target.value]) draft = sql.value = examples[e.target.value]; };
+  sql.value = draft || examples['Latest forecast for the next day'];
+
+  sql.addEventListener('input', () => { draft = sql.value; });
 
   el.querySelector('#load').onclick = async () => {
     const prog = el.querySelector('#loadProg');

@@ -1,0 +1,212 @@
+// Installs the Windows app on this machine and updates it for real, from a stand-in for GitHub.
+//
+//   node tools/desktop_test/install_test.cjs <this version's setup.exe> <newer version's setup.exe> <newer version> <screenshot folder>
+//
+// Runs on Windows in CI (needs playwright-core). It replaces any WeatherTrack installed for this user,
+// so don't run it on a PC where you use the app. No real account, key or data is used.
+const { spawn, execFileSync } = require('child_process');
+const assert = require('assert');
+const crypto = require('crypto');
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+const { chromium } = require('playwright-core');
+
+const [setup, newerSetup, newer, shots] = process.argv.slice(2);
+if (!process.env.CI) { console.error('This replaces the installed app, so it only runs in CI.'); process.exit(1); }
+const LOCAL = process.env.LOCALAPPDATA;
+const EXE = path.join(LOCAL, 'WeatherTrack', 'weathertrack.exe');
+const DATA = path.join(LOCAL, 'app.weathertrack.desktop');
+const KEPT = path.join(DATA, 'updates.json');
+const CDP = 9333;
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const ps = (cmd) => execFileSync('powershell', ['-NoProfile', '-Command', cmd], { encoding: 'utf8' }).trim();
+const exeVersion = () => ps(`(Get-Item '${EXE}').VersionInfo.ProductVersion`);
+const listedVersion = () => ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\WeatherTrack').DisplayVersion");
+const pids = () => ps('(Get-Process weathertrack -ErrorAction SilentlyContinue).Id').split(/\s+/).filter(Boolean);
+const kept = () => JSON.parse(fs.readFileSync(KEPT, 'utf8'));
+
+async function until(what, fn, ms = 60_000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    let got;
+    try { got = await fn(); } catch { /* not yet */ }
+    if (got) return got;
+    if (Date.now() > end) throw new Error('Waited too long: ' + what);
+    await sleep(300);
+  }
+}
+
+// ---- The stand-in for GitHub ----
+const good = fs.readFileSync(newerSetup);
+const github = { mode: 'ok', requests: [] };
+const server = http.createServer((req, res) => {
+  github.requests.push({ url: req.url, headers: req.headers });
+  if (github.mode === 'down') return res.writeHead(503).end();
+  if (req.url.startsWith('/download/')) {
+    const body = Buffer.from(good);
+    if (github.mode === 'changed') body[body.length >> 1] ^= 1;
+    return res.writeHead(200, { 'Content-Length': body.length }).end(body);
+  }
+  const rel = (version, assets) => ({ tag_name: 'v' + version, draft: false, prerelease: false, body: `What ${version} brings\nmore`, published_at: '2026-12-01T00:00:00Z', assets });
+  return res.end(JSON.stringify([
+    rel('100.0.0', [{ name: 'weathertrack-100.0.0.apk', size: 3, digest: null, browser_download_url: 'x' }]), // Android only
+    rel(newer, [{ name: `WeatherTrack_${newer}_x64-setup.exe`, size: good.length, digest: 'sha256:' + crypto.createHash('sha256').update(good).digest('hex'),
+      browser_download_url: `http://127.0.0.1:${server.address().port}/download/x-setup.exe` }]),
+  ]));
+});
+
+let browser = null;
+async function open(extra = {}) {
+  spawn(EXE, [], {
+    detached: true, stdio: 'ignore',
+    env: { ...process.env, ...extra, WEATHERTRACK_UPDATE_SERVER: `http://127.0.0.1:${server.address().port}`, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${CDP}` },
+  }).unref();
+  browser = await until('the window opens', () => chromium.connectOverCDP(`http://127.0.0.1:${CDP}`));
+  const page = await until('the page loads', () => browser.contexts()[0].pages().find((p) => p.url().includes('tauri.localhost')));
+  page.setDefaultTimeout(30_000);
+  await page.locator('main .card').first().waitFor();
+  return page;
+}
+async function close() {
+  await browser?.close().catch(() => {});
+  browser = null;
+  try { execFileSync('taskkill', ['/IM', 'weathertrack.exe'], { stdio: 'ignore' }); } catch { /* not running */ }
+  await until('the app closes', () => pids().length === 0, 20_000);
+}
+
+let failed = 0;
+async function check(name, fn) {
+  const t0 = Date.now();
+  try { await fn(); console.log(`ok   ${name} (${Math.round((Date.now() - t0) / 1000)} s)`); } catch (e) { failed++; console.log('FAIL', name, '\n    ', e.stack); }
+}
+
+/** Clicks Update and restart, and waits until the newer version runs by itself. */
+async function update(page) {
+  const before = pids();
+  await page.goto('http://tauri.localhost/#settings');
+  await page.click('#look').catch(() => {});
+  await page.locator('#updateNow').waitFor();
+  await page.evaluate(() => { localStorage.setItem('wt.test', 'still here'); });
+  await page.locator('#updateNow').dblclick();
+  await until('the newer version is installed', () => exeVersion().startsWith(newer), 120_000);
+  await until('it is open again', () => pids().length > 0 && !pids().some((p) => before.includes(p)));
+  await until('it notes the new version', () => kept().version === newer);
+  await until('the updates folder is empty', () => !fs.existsSync(path.join(DATA, 'updates')), 90_000);
+  assert.equal(listedVersion(), newer);
+}
+
+(async () => {
+  fs.mkdirSync(shots, { recursive: true });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  let page;
+  let first;
+
+  await check('installs without questions and opens', async () => {
+    execFileSync(setup, ['/S'], { timeout: 120_000 });
+    await until('it is installed', () => fs.existsSync(EXE));
+    first = listedVersion();
+    page = await open();
+    await page.locator('h1', { hasText: 'Sign in with Dropbox' }).waitFor();
+    await page.screenshot({ path: path.join(shots, 'sign-in.png') });
+  });
+
+  await check('the page works in the app: code sign-in link, SQL and saving a file', async () => {
+    const problems = [];
+    page.on('console', (m) => { if (/Content Security Policy|Refused to/.test(m.text())) problems.push(m.text()); });
+    await page.fill('#key', 'testkey123');
+    await page.click('#getCode');
+    const link = await page.locator('#codeLink a').getAttribute('href');
+    assert.ok(link.startsWith('https://www.dropbox.com/oauth2/authorize?') && !link.includes('redirect_uri'));
+    const csv = await page.evaluate(async () => {
+      const db = await import('./js/db.js');
+      const [r] = await db.q('SELECT 41 + 1 AS n');
+      return [r.n, await (await db.exportQuery('SELECT 42 AS n', 'csv')).text()];
+    });
+    assert.deepEqual(csv, [42, 'n\n42\n']);
+    const name = `weathertrack-test-${Date.now()}.csv`;
+    await page.evaluate((n) => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['n\n42\n']));
+      a.download = n;
+      a.click();
+    }, name);
+    await until('the file is in Downloads', () => fs.existsSync(path.join(process.env.USERPROFILE, 'Downloads', name)), 20_000);
+    assert.deepEqual(problems, []);
+  });
+
+  await check('Dropbox answers this app (a made-up sign-in is refused, not blocked)', async () => {
+    const got = await page.evaluate(async () => {
+      const r = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: 'x', client_id: 'x' }) });
+      return r.status;
+    });
+    assert.ok(got >= 400 && got < 500, String(got));
+  });
+
+  await check('Settings opens without a sign-in, and offers the newest with an installer', async () => {
+    await page.click('text=Settings and updates');
+    await page.click('#look');
+    await page.locator('#updateNow').waitFor();
+    assert.match(await page.locator('#version').textContent(), new RegExp(`Version ${newer} is out`));
+    assert.equal(await page.locator('#update a').textContent(), `New version ${newer}`);
+    await page.screenshot({ path: path.join(shots, 'update-available.png') });
+  });
+
+  await check('says so when GitHub has trouble, and keeps working', async () => {
+    github.mode = 'down';
+    await page.click('#look');
+    await page.locator('#version .err', { hasText: 'GitHub answered with an error' }).waitFor();
+    github.mode = 'ok';
+  });
+
+  await check('refuses an installer with one changed byte', async () => {
+    github.mode = 'changed';
+    await page.click('#updateNow');
+    await page.locator('#version .err', { hasText: "isn't the file that was published" }).waitFor();
+    await page.screenshot({ path: path.join(shots, 'refused.png') });
+    assert.ok(!fs.existsSync(path.join(DATA, 'updates')));
+    assert.equal(exeVersion(), first);
+    github.mode = 'ok';
+  });
+
+  await check('a failed save stops the update', async () => {
+    await page.evaluate(() => { window.realSet = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error('disk full'); }; });
+    await page.click('#updateNow');
+    await page.locator('#version .err', { hasText: 'nothing was installed' }).waitFor();
+    await page.evaluate(() => { Storage.prototype.setItem = window.realSet; });
+    assert.ok(!fs.existsSync(path.join(DATA, 'updates')));
+    assert.equal(exeVersion(), first);
+  });
+
+  await check('sends nothing about the person', async () => {
+    for (const r of github.requests) {
+      assert.deepEqual(Object.keys(r.headers).sort().filter((h) => !['accept', 'host', 'user-agent'].includes(h)), []);
+      assert.equal(r.headers['user-agent'], `WeatherTrack/${first}`);
+    }
+  });
+
+  await check('Update and restart: closes, installs and opens again', () => update(page));
+
+  await check('the same data is there afterwards', async () => {
+    await close();
+    fs.writeFileSync(KEPT, JSON.stringify({ ...kept(), version: first })); // so that the message shows again
+    page = await open();
+    await page.locator('.toast', { hasText: `This is now version ${newer}.` }).waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem('wt.test')), 'still here');
+    await page.goto('http://tauri.localhost/#settings');
+    await page.locator('#version', { hasText: 'This is the newest' }).waitFor();
+    await page.screenshot({ path: path.join(shots, 'updated.png') });
+  });
+
+  await check('the same with an app that takes 6 seconds to close', async () => {
+    await close();
+    execFileSync(setup, ['/S'], { timeout: 120_000 });
+    await until('the first version is back', () => exeVersion() === first);
+    page = await open({ WEATHERTRACK_CLOSE_DELAY_MS: '6000' });
+    await update(page);
+  });
+
+  await close().catch(() => {});
+  server.close();
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

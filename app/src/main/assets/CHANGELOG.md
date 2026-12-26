@@ -2,6 +2,11 @@
 
 Each release adds a section at the top. The app shows the one matching the installed version.
 
+## 1.15 · Windows app that updates itself
+- The web page can now be installed as a Windows app, with its own window and Start menu entry. Sign in to Dropbox once with a code; no web address or redirect setup is needed.
+- Its Settings page shows which version runs and what is new. Update and restart fetches the new version, checks it is the published file, installs it and opens the app again, still signed in. Nothing is installed without a click.
+- The phone app itself hasn't changed.
+
 ## 1.14 · Bug check and staying signed in
 - Weekly Dropbox backups work again. Since 1.7 each one failed its own check after a database update, so no new weekly backup was kept. Tap Back up now once after updating.
 - The phone stays connected to Dropbox unless Dropbox itself ends the sign-in. If that happens you get one notification, and Settings says so with a button to connect again. The box for the Dropbox code now survives switching apps to copy it.

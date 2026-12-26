@@ -12,6 +12,8 @@ Not published on any app store. Built APKs are sideloaded.
 
 - `core/`: plain Kotlin. Data models, Open-Meteo URL building and parsing, jacket logic. Unit tested.
 - `app/`: Android app (Compose, Material 3, Room, WorkManager).
+- `web/`: the page for a PC or iPad.
+- `desktop/`: the Windows app, which shows `web/` in its own window and updates itself. See [docs/WINDOWS.md](docs/WINDOWS.md).
 
 ## Building
 
