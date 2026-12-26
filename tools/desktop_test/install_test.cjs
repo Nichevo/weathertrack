@@ -147,6 +147,8 @@ async function update(page) {
       return [r.n, await (await db.exportQuery('SELECT 42 AS n', 'csv')).text()];
     });
     assert.deepEqual(csv, [42, 'n\n42\n']);
+    // Connecting for this test sends downloads elsewhere; put back what the app does by itself.
+    await (await browser.newBrowserCDPSession()).send('Browser.setDownloadBehavior', { behavior: 'default' });
     const name = `weathertrack-test-${Date.now()}.csv`;
     await page.evaluate((n) => {
       const a = document.createElement('a');
