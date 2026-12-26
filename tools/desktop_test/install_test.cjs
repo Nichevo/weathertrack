@@ -28,13 +28,24 @@ const kept = () => JSON.parse(fs.readFileSync(KEPT, 'utf8'));
 
 async function until(what, fn, ms = 60_000) {
   const end = Date.now() + ms;
+  let last = '';
   for (;;) {
     let got;
-    try { got = await fn(); } catch { /* not yet */ }
+    try { got = await fn(); } catch (e) { last = `, last error: ${e.message}`; }
     if (got) return got;
-    if (Date.now() > end) throw new Error('Waited too long: ' + what);
+    if (Date.now() > end) throw new Error('Waited too long: ' + what + last);
     await sleep(300);
   }
+}
+
+/** What the app looks like from outside, for a failure that can't be seen in the page. */
+function describe() {
+  const show = (what, cmd) => { try { console.log(`--- ${what}\n${ps(cmd)}`); } catch (e) { console.log(what, e.message); } };
+  show('processes', "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'weathertrack|msedgewebview2|setup' } | Select-Object ProcessId, Name, CommandLine | Format-List | Out-String -Width 1500");
+  show('listening', `Get-NetTCPConnection -State Listen -LocalPort ${CDP} -ErrorAction SilentlyContinue | Out-String`);
+  show('app errors', "Get-WinEvent -FilterHashtable @{LogName='Application'; Level=2} -MaxEvents 5 -ErrorAction SilentlyContinue | Format-List TimeCreated, Message | Out-String -Width 500");
+  show('app folder', `Get-ChildItem '${DATA}' | Out-String`);
+  show('screen', `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size); $i.Save('${path.join(shots, 'screen.png')}')`);
 }
 
 // ---- The stand-in for GitHub ----
@@ -56,11 +67,20 @@ const server = http.createServer((req, res) => {
   ]));
 });
 
+/** Lets this test look inside the window. A policy, because WebView2 can ignore the environment variable for it. */
+function allowDebugging(on) {
+  for (const root of ['HKCU', 'HKLM']) {
+    const key = `${root}\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments`;
+    const args = on ? ['add', key, '/v', 'weathertrack.exe', '/d', `--remote-debugging-port=${CDP}`, '/f'] : ['delete', key, '/v', 'weathertrack.exe', '/f'];
+    try { execFileSync('reg', args, { stdio: 'ignore' }); } catch (e) { console.log(`Policy in ${root}: ${e.message}`); }
+  }
+}
+
 let browser = null;
 async function open(extra = {}) {
   spawn(EXE, [], {
     detached: true, stdio: 'ignore',
-    env: { ...process.env, ...extra, WEATHERTRACK_UPDATE_SERVER: `http://127.0.0.1:${server.address().port}`, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${CDP}` },
+    env: { ...process.env, ...extra, WEATHERTRACK_UPDATE_SERVER: `http://127.0.0.1:${server.address().port}` },
   }).unref();
   browser = await until('the window opens', () => chromium.connectOverCDP(`http://127.0.0.1:${CDP}`));
   const page = await until('the page loads', () => browser.contexts()[0].pages().find((p) => p.url().includes('tauri.localhost')));
@@ -78,7 +98,7 @@ async function close() {
 let failed = 0;
 async function check(name, fn) {
   const t0 = Date.now();
-  try { await fn(); console.log(`ok   ${name} (${Math.round((Date.now() - t0) / 1000)} s)`); } catch (e) { failed++; console.log('FAIL', name, '\n    ', e.stack); }
+  try { await fn(); console.log(`ok   ${name} (${Math.round((Date.now() - t0) / 1000)} s)`); } catch (e) { failed++; console.log('FAIL', name, '\n    ', e.stack); if (failed === 1) describe(); }
 }
 
 /** Clicks Update and restart, and waits until the newer version runs by itself. */
@@ -106,10 +126,13 @@ async function update(page) {
     execFileSync(setup, ['/S'], { timeout: 120_000 });
     await until('it is installed', () => fs.existsSync(EXE));
     first = listedVersion();
+    allowDebugging(true);
     page = await open();
     await page.locator('h1', { hasText: 'Sign in with Dropbox' }).waitFor();
     await page.screenshot({ path: path.join(shots, 'sign-in.png') });
   });
+
+  if (!page) process.exit(1); // nothing below can work
 
   await check('the page works in the app: code sign-in link, SQL and saving a file', async () => {
     const problems = [];
@@ -207,6 +230,7 @@ async function update(page) {
   });
 
   await close().catch(() => {});
+  allowDebugging(false);
   server.close();
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
