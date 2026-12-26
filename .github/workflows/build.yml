@@ -1,4 +1,4 @@
-name: Build APK
+name: Build
 
 on:
   push:
@@ -82,7 +82,99 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The first line is what the Windows app shows as new: the pull request's title.
+          what=$(git log -1 --format=%s)
+          case "$what" in "Merge pull request "*) what=$(git log -1 --format=%b | grep -v '^$' | head -1) ;; esac
           gh release create "v$VERSION" "weathertrack-$VERSION.apk" \
             --title "WeatherTrack $VERSION" \
-            --notes "Automatic build of ${GITHUB_SHA::7}. Install over the previous version; your stored data is kept." \
+            --notes "${what:-New build}
+
+          Automatic build of ${GITHUB_SHA::7}. Install over the previous version; your stored data is kept." \
             --latest
+
+  # The Windows app in desktop/. It never holds up the Android release above.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAURI: '@tauri-apps/cli@2.13.1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            desktop/target
+          key: windows-${{ hashFiles('desktop/Cargo.lock', 'desktop/**/Cargo.toml') }}
+
+      - name: Test
+        run: cargo test --locked --release --manifest-path desktop/Cargo.toml --workspace
+
+      - name: Build the installer
+        working-directory: desktop/app
+        run: |
+          # The same number as the Android app from this build.
+          LINE=$(sed -n 's/^val releaseLine = "\(.*\)"/\1/p' ../../app/build.gradle.kts)
+          VERSION="$LINE.${{ github.run_number }}"
+          echo "{\"version\":\"$VERSION\"}" > "$RUNNER_TEMP/version.json"
+          npx --yes "$TAURI" build --config "$RUNNER_TEMP/version.json" -- --locked
+          mkdir "$RUNNER_TEMP/setup" "$RUNNER_TEMP/newer"
+          mv ../target/release/bundle/nsis/*-setup.exe "$RUNNER_TEMP/setup/"
+          ls -l "$RUNNER_TEMP/setup/WeatherTrack_${VERSION}_x64-setup.exe"
+
+      - name: Install it and update it for real
+        working-directory: desktop/app
+        run: |
+          echo '{"version":"99.0.0"}' > "$RUNNER_TEMP/version.json"
+          npx --yes "$TAURI" build --config "$RUNNER_TEMP/version.json" -- --locked
+          mv ../target/release/bundle/nsis/*-setup.exe "$RUNNER_TEMP/newer/"
+          npm install --silent --no-save --prefix "$RUNNER_TEMP/pw" playwright-core@1
+          export NODE_PATH="$RUNNER_TEMP/pw/node_modules"
+          node ../../tools/desktop_test/install_test.cjs "$RUNNER_TEMP"/setup/*-setup.exe "$RUNNER_TEMP"/newer/*-setup.exe 99.0.0 "$RUNNER_TEMP/shots"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screenshots
+          path: ${{ runner.temp }}/shots
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: ${{ runner.temp }}/setup
+          retention-days: 30
+
+  # Adds the installer to this build's release, but only when the Windows app or its page changed.
+  # A release without an installer is skipped by the Windows app, so Android-only changes don't nag there.
+  windows-release:
+    needs: [build, windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: setup
+      - name: Add the installer to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file=$(ls setup/*-setup.exe)
+          tag="v$(basename "$file" | cut -d_ -f2)"
+          last=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(any(.assets[]; .name | endswith("-setup.exe")))][0].tag_name // ""')
+          if [ -n "$last" ] && git diff --quiet "$last" HEAD -- web desktop; then
+            echo "The Windows app hasn't changed since $last."
+            exit 0
+          fi
+          # There is no release yet if the Android signing key isn't set.
+          gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" --target "$GITHUB_SHA" --title "WeatherTrack ${tag#v}" --notes "$(git log -1 --format=%s)" --latest
+          gh release upload "$tag" "$file" --clobber

@@ -3,6 +3,7 @@
 import * as dbx from './dropbox.js';
 import { getNow, getManifest, refreshAll, clearCache, NotFound } from './store.js';
 import { esc, ago } from './format.js';
+import * as desktop from './desktop.js';
 
 const PAGES = {
   today: () => import('./pages/today.js'),
@@ -12,6 +13,7 @@ const PAGES = {
   sources: () => import('./pages/sources.js'),
   climate: () => import('./pages/climate.js'),
   data: () => import('./pages/data.js'),
+  ...(desktop.inApp && { settings: () => import('./pages/settings.js') }),
 };
 
 const main = document.getElementById('main');
@@ -55,6 +57,8 @@ const HOME_SCREEN_TIP = `On an iPad, use Share › <b>Add to Home Screen</b> and
 function signInPage(error) {
   nav.hidden = true;
   topRight.innerHTML = '';
+  foot.innerHTML = '';
+  if (desktop.inApp) return appSignInPage(error);
   main.innerHTML = `
     <div class="card signin">
       <h1>Sign in with Dropbox</h1>
@@ -87,6 +91,33 @@ function signInPage(error) {
     const key = document.getElementById('key').value.trim();
     if (key) dbx.startSignIn(key);
   });
+  bindCodeSignIn();
+}
+
+/** The Windows app: Dropbox opens in the normal browser and can't come back here, so it's always a code. */
+function appSignInPage(error) {
+  main.innerHTML = `
+    <div class="card signin">
+      <h1>Sign in with Dropbox</h1>
+      <p>This app shows the weather data your phone puts in Dropbox (Settings › Sync to web on the phone).
+      It reads it straight from Dropbox; nothing passes through any other server.</p>
+      ${error ? `<p class="err">${esc(error)}</p>` : ''}
+      <p class="small">Use the same Dropbox app key as the phone (Dropbox App Console › your app › App key).</p>
+      <p class="row"><input id="key" placeholder="Dropbox app key" value="${esc(dbx.appKey())}" autocomplete="off" spellcheck="false" size="24" required>
+        <button class="primary" id="getCode" type="button">1. Get a link to Dropbox</button></p>
+      <p id="codeLink"></p>
+      <form id="codeForm" class="row">
+        <input id="code" placeholder="Code from Dropbox" autocomplete="off" spellcheck="false" size="24" required>
+        <button type="submit">3. Finish</button>
+      </form>
+      <p id="codeError" class="err small"></p>
+      <p class="small muted">You only do this once. The key and sign-in are kept in this app on this PC, until you sign out.</p>
+      <p class="small"><a href="#settings">Settings and updates</a></p>
+    </div>`;
+  bindCodeSignIn();
+}
+
+function bindCodeSignIn() {
   // A real link, not a pop-up, so it opens on an iPad too.
   document.getElementById('getCode').addEventListener('click', async () => {
     const input = document.getElementById('key');
@@ -144,6 +175,8 @@ async function onVisible() {
 
 async function route() {
   const seq = ++renderSeq;
+  // Settings needs nothing from Dropbox, so updating works even when signed out or when Dropbox doesn't answer.
+  if (desktop.inApp && location.hash === '#settings') return showSettings(seq);
   if (!dbx.signedIn()) return signInPage();
   nav.hidden = false;
   const name = (location.hash.slice(1).split('?')[0] || 'today');
@@ -176,6 +209,15 @@ async function route() {
   }
 }
 
+async function showSettings(seq) {
+  nav.hidden = !dbx.signedIn();
+  for (const a of nav.querySelectorAll('a')) a.classList.toggle('on', a.getAttribute('href') === '#settings');
+  const page = await PAGES.settings();
+  if (seq !== renderSeq) return;
+  page.render(main, { isCurrent: () => seq === renderSeq });
+  if (nav.hidden) main.insertAdjacentHTML('beforeend', '<p><a href="#today">Back to signing in</a></p>');
+}
+
 /** Shows an error inside one card without breaking the rest of the page. */
 export function cardError(el, e) {
   console.error(e);
@@ -187,6 +229,7 @@ export function cardError(el, e) {
 window.addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', onVisible);
 dbx.onSignInChange(() => { refreshAll(); route(); });
+desktop.start();
 (async () => {
   const err = await dbx.finishSignIn().catch((e) => e.message);
   // A failed or repeated return from Dropbox doesn't matter if this browser is already signed in.
