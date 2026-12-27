@@ -87,7 +87,7 @@ fun OutdoorCard(
     val sun = remember(f.latitude, f.longitude, today) { Sun.day(f.latitude, f.longitude, today, zone) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Outside today", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            CardTitle("Outside today")
 
             // Sun and light.
             val sunrise = todayDay?.sunrise ?: sun.sunrise
@@ -105,9 +105,10 @@ fun OutdoorCard(
             val burn = UvBurn.minutes(uvMax, skinType)
             val protect = UvBurn.protectHours(f.hourly, today, zone)
             if (uvMax != null) {
+                val explain = LocalExplain.current
                 Line("UV", "peak ${Format.uv(uvMax)}" +
                     (burn?.let { ", burn in about $it min" } ?: "") +
-                    (protect?.let { ". Cover up ${Format.time(it.first, zone)} to ${Format.time(it.second, zone)}" } ?: ""))
+                    (protect?.let { ". Cover up ${Format.time(it.first, zone)} to ${Format.time(it.second, zone)}" } ?: ""), onTap = { explain(app.weathertrack.core.learn.Measure.UV) })
                 val curve = remember(f.hourly, today) { UvBurn.dayCurve(f.hourly, today, zone) }
                 UvCurve(curve, walks, today, zone)
             }
@@ -150,10 +151,13 @@ fun OutdoorCard(
 }
 
 @Composable
-private fun Line(label: String, text: String, color: Color? = null) {
-    Row(verticalAlignment = Alignment.Top) {
-        Text(label, Modifier.padding(end = 8.dp).fillMaxWidth(0.24f), fontWeight = FontWeight.Medium,
-            style = MaterialTheme.typography.bodyMedium)
+private fun Line(label: String, text: String, color: Color? = null, onTap: (() -> Unit)? = null) {
+    Row(if (onTap != null) Modifier.clickable(onClickLabel = "Explain", onClick = onTap) else Modifier, verticalAlignment = Alignment.Top) {
+        // A dotted line under the label shows that a tap explains it.
+        Row(Modifier.padding(end = 8.dp).fillMaxWidth(0.24f)) {
+            Text(label, if (onTap != null) Modifier.dotted(MaterialTheme.colorScheme.onSurfaceVariant) else Modifier, fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.bodyMedium)
+        }
         Text(text, style = MaterialTheme.typography.bodyMedium, color = color ?: Color.Unspecified)
     }
 }

@@ -34,7 +34,7 @@ fun SourcesCard(v: SourceView, zone: ZoneId) {
     val main = bySource.firstOrNull { it.key == Sources.MAIN.id }?.value
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("All sources", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            CardTitle("All sources")
             Text("Rain in the next 6 hours: blend ${Format.pct(peak.rainChance)} around ${Format.time(maxOf(peak.time - 3600, now), zone)}",
                 fontWeight = FontWeight.Medium)
             Text("${bySource.size} sources range from ${Format.pct(bySource.firstOrNull()?.value)} to ${Format.pct(bySource.lastOrNull()?.value)}" +
@@ -70,7 +70,7 @@ fun NextDaysCheckCard(state: HomeState, f: Forecast?) {
     }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Next days: likely range", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            CardTitle("Next days: likely range")
             Text("Bands show where 8 in 10 past forecasts at the same lead landed here. Wider means less sure.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (state.highFan.isNotEmpty()) {

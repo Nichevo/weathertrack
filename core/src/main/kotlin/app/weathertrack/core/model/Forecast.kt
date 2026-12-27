@@ -21,6 +21,8 @@ data class HourPoint(
     /** Sunlight on a flat surface, W/m² (mean over the preceding hour). */
     val shortwaveRadiation: Double? = null,
     val dewPoint: Double? = null,
+    /** Air pressure at sea level, hPa. */
+    val pressure: Double? = null,
 )
 
 /** One 15-minute step, used for the short-term rain nowcast. */

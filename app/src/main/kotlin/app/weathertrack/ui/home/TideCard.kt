@@ -55,7 +55,7 @@ fun TideCard(t: TideSeries, zone: ZoneId, placeLat: Double, placeLon: Double) {
     val nowColor = MaterialTheme.colorScheme.primary
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Tide", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            CardTitle("Tide")
             val next = state.next
             val after = state.after
             Text(

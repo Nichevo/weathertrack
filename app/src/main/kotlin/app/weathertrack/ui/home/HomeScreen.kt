@@ -24,17 +24,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
@@ -42,7 +37,6 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,10 +71,27 @@ import app.weathertrack.ui.theme.JacketAmber
 import app.weathertrack.ui.theme.JacketAmberContainer
 import app.weathertrack.ui.theme.OnClearBlueContainer
 import app.weathertrack.ui.theme.OnJacketAmberContainer
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import app.weathertrack.core.comfort.ComfortMap
+import app.weathertrack.core.learn.Measure
+import app.weathertrack.core.learn.You
+import app.weathertrack.core.tides.Tides
+import app.weathertrack.core.today.DayGraph
+import kotlinx.coroutines.launch
 import java.time.ZoneId
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     onOpenSettings: () -> Unit = {},
@@ -97,100 +108,224 @@ fun HomeScreen(
     // A second clock for a saved place in another time zone (chosen in Settings).
     val clock = state.places.firstOrNull { it.id == appSettings.clockPlaceId }?.let { p -> p.name to Format.zone(p.timezone) }
 
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { PlacePicker(state, onSelect = vm::selectPlace) },
-            actions = {
-                IconButton(onClick = { vm.refresh() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh") }
-            },
-        )
-        if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+    val now = System.currentTimeMillis() / 1000
+    val folds = rememberTodayFolds()
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val headerShown by remember { derivedStateOf { list.firstVisibleItemIndex == 0 } }
+    var explaining by remember { mutableStateOf<Measure?>(null) }
+    StatusBarIcons(light = headerShown || isSystemInDarkTheme())
 
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            state.error?.let { err ->
-                item {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                        Text(err, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer)
+    Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalExplain provides { explaining = it }) {
+            LazyColumn(
+                Modifier.fillMaxSize(), state = list,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(key = "sky") {
+                    val soon = state.triggers.any { it.kind == TriggerKind.RAIN_SOON }
+                    SkyHeader(
+                        forecast, zone,
+                        // "Rain soon" has its own chip, which says when.
+                        line = if (soon) null else forecast?.let { f ->
+                            state.jacket?.let { rainNowText(it, state.radar, zone, state.myReport) } ?: rainAhead(f, zone)
+                        },
+                        clock = clock?.let { (name, other) -> secondClock(name, other) },
+                        placePicker = { PlacePicker(state, onSelect = vm::selectPlace) },
+                        onRefresh = { vm.refresh() }, onExplain = { explaining = it },
+                    ) {
+                        if (state.triggers.isNotEmpty()) Box(Modifier.padding(top = 6.dp)) { TriggerRow(state.triggers) }
                     }
                 }
-            }
-            if (state.warnings.isNotEmpty()) {
-                item { WarningsCard(state.warnings, zone) }
-            }
-            // 1. Now and the next hours.
-            if (forecast != null) {
-                item { NowRow(forecast, clock) }
-                item { CloudLines(forecast, zone) }
-                if (state.changes.isNotEmpty()) item { ChangeLines(state.changes, zone) }
-                item { DayChart(forecast, appSettings.walkWindows, zone) }
-                item { SectionTitle("Next hours") }
-                item { HourStrip(forecast, zone) }
-                // 2. The next days, then their likely ranges.
-                item { SectionTitle("Next 7 days") }
-                val today = java.time.LocalDate.now(zone)
-                val spreadByDate = state.spread.associateBy { it.date }
-                items(forecast.daily) { d -> DayRow(d, bandFor(state.highBands, today, d.date), spreadByDate[d.date]) }
-            }
-            // 3. What to do: what to take, and walks.
-            item {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf(3, 6).forEachIndexed { i, h ->
-                        SegmentedButton(
-                            selected = state.windowHours == h,
-                            onClick = { vm.setWindow(h) },
-                            shape = SegmentedButtonDefaults.itemShape(i, 2),
-                        ) { Text("Next $h hours") }
+                state.error?.let { err ->
+                    section("error") {
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                            Text(err, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer)
+                        }
                     }
                 }
-            }
-            if (state.triggers.isNotEmpty()) {
-                item { TriggerRow(state.triggers) }
-            }
-            item {
-                val jacket = state.jacket
+                if (state.warnings.isNotEmpty()) section("warnings") { WarningsCard(state.warnings, zone) }
+
+                // 1. The next hours.
+                if (forecast != null) {
+                    section("clouds") { CloudLines(forecast, zone) }
+                    if (state.changes.isNotEmpty()) section("changes") { ChangeLines(state.changes, zone) }
+                    section("chart") {
+                        Fold(folds, "chart", "Next 24 hours", rainAhead(forecast, zone)) { DayChart(forecast, appSettings.walkWindows, zone) }
+                    }
+                    section("hours") {
+                        val gust = DayGraph.window(forecast.hourly, now).filter { it.windGusts != null }.maxByOrNull { it.windGusts!! }
+                        Fold(folds, "hours", "Hour by hour",
+                            gust?.let { "Strongest gusts ${Format.kmh(it.windGusts)} around ${Format.hour(it.time, zone)}" } ?: "Temperature, wind and rain") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { CardTitle("Hour by hour"); HourStrip(forecast, zone) }
+                        }
+                    }
+                }
+
+                // 2. What to do: what to take, how it is now, the week and the walks.
                 val kit = state.kit
-                if (jacket == null || kit == null) {
+                val jacket = state.jacket
+                if (jacket == null || kit == null) section("waiting") {
                     Text(if (state.loading) "Getting the forecast…" else "No forecast yet. Tap refresh to try again.")
                 } else {
-                    KitCard(kit, rainNowText(jacket, state.radar, zone, state.myReport), state.windowHours, zone)
+                    section("take") {
+                        Fold(folds, "take", "What to take", "${kit.headline}, next ${state.windowHours} hours") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CardTitle("What to take")
+                                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                                    listOf(3, 6).forEachIndexed { i, h ->
+                                        SegmentedButton(
+                                            selected = state.windowHours == h,
+                                            onClick = { vm.setWindow(h) },
+                                            shape = SegmentedButtonDefaults.itemShape(i, 2),
+                                        ) { Text("Next $h hours") }
+                                    }
+                                }
+                                KitCard(kit, rainNowText(jacket, state.radar, zone, state.myReport), state.windowHours, zone)
+                            }
+                        }
+                    }
+                    section("report") {
+                        Fold(folds, "report", "How is it right now?", state.reportMessage ?: "Say if it's raining, or if you're chilly or too warm") {
+                            ReportRow(state.reportMessage, onReport = onReport, onFeel = vm::feel, comfort = state.comfort)
+                        }
+                    }
                 }
-            }
-            if (state.jacket != null) {
-                item { ReportRow(state.reportMessage, onReport = onReport, onFeel = vm::feel, comfort = state.comfort) }
-            }
-            if (state.walks.isNotEmpty()) {
-                item { SectionTitle("Walks") }
-                val nowEpoch = System.currentTimeMillis() / 1000
-                items(state.walks) { w -> WalkCard(w, zone, nowEpoch, kitLine(state.walkKits[w.start], zone)) }
-            }
-            // 4. How sure, and everything else.
-            if (state.jacket != null) {
-                item { SureCard(state, zone) }
-            }
-            state.sources?.takeIf { it.latest.isNotEmpty() }?.let { v -> item { SourcesCard(v, zone) } }
-            if (state.highFan.isNotEmpty() || forecast != null) {
-                item { NextDaysCheckCard(state, forecast) }
-            }
-            if (forecast != null) {
-                state.tides?.let { t -> state.place?.let { p -> item { TideCard(t, zone, p.latitude, p.longitude) } } }
-                item { OutdoorCard(forecast, state.air, skinType, zone, state.pollen, appSettings.walkWindows) }
-                item { GardenCard(state.garden, forecast, app.weathertrack.core.outdoor.Shelter.of(appSettings.gardenShelter).label, zone) }
-            }
-            state.stored?.let { s ->
-                item {
-                    Text(
-                        "Updated ${Format.ago(s.fetchedAtMs)} · Open-Meteo · stored as pull #${s.pullId}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                if (forecast != null) section("week") {
+                    val today = java.time.LocalDate.now(zone)
+                    val tomorrow = forecast.daily.firstOrNull { it.date == today.plusDays(1).toString() }
+                    Fold(folds, "week", "Next 7 days", tomorrow?.let {
+                        "Tomorrow ${Format.temp(it.temperatureMin)} to ${Format.temp(it.temperatureMax)}, " +
+                            "${WeatherCodes.describe(it.weatherCode).replaceFirstChar(Char::lowercase)}, rain ${Format.pct(it.precipitationProbabilityMax)}"
+                    } ?: "Highs, lows and rain") {
+                        val spreadByDate = state.spread.associateBy { it.date }
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp)) {
+                                CardTitle("Next 7 days")
+                                forecast.daily.forEach { d -> DayRow(d, bandFor(state.highBands, today, d.date), spreadByDate[d.date]) }
+                            }
+                        }
+                    }
+                }
+                state.walks.firstOrNull()?.let { first ->
+                    section("walks") {
+                        val best = first.bestHour?.let { ", best from ${Format.time(it, zone)}" } ?: ""
+                        Fold(folds, "walks", "Walks", "${walkDayLabel(first, zone, now)}: ${ratingLabel(first.rating).replaceFirstChar(Char::lowercase)}$best") {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                CardTitle("Walks")
+                                state.walks.forEach { w -> WalkCard(w, zone, now, kitLine(state.walkKits[w.start], zone)) }
+                            }
+                        }
+                    }
+                }
+                forecast?.let { f -> airNow(f, now)?.let { f to it } }?.let { (f, air) ->
+                    section("comfort") {
+                        Fold(folds, "comfort", "Comfort map", ComfortMap.verdict(air, state.comfortZone).first) {
+                            ComfortMapCard(f, state.pastAir, state.comfortTaps, state.comfortZone, appSettings.petHotFeelsLike.toDouble(), state.walks, zone)
+                        }
+                    }
+                }
+
+                // 3. How sure, and everything else.
+                if (state.jacket != null) section("sure") { Fold(folds, "sure", "How sure is this?", surePreview(state, zone)) { SureCard(state, zone) } }
+                state.sources?.let { v ->
+                    val next = v.blend.filter { it.time > now && it.time <= now + 6 * 3600 }
+                    if (next.isNotEmpty()) section("sources") {
+                        Fold(folds, "sources", "All sources", "Blend: up to ${Format.pct(next.maxOf { it.rainChance ?: 0.0 })} chance of rain in 6 hours") { SourcesCard(v, zone) }
+                    }
+                }
+                if (state.highFan.isNotEmpty() || forecast != null) section("ranges") {
+                    Fold(folds, "ranges", "Next days: likely range", "How far off the highs, lows and rain could be") { NextDaysCheckCard(state, forecast) }
+                }
+                if (forecast != null) {
+                    state.tides?.let { t ->
+                        val p = state.place
+                        val tide = Tides.now(t, now)
+                        if (p != null && tide != null) section("tide") {
+                            Fold(folds, "tide", "Tide", (if (tide.rising) "Coming in" else "Going out") +
+                                (tide.next?.let { ", ${if (it.high) "high" else "low"} at ${Format.time(it.time, zone)}" } ?: "")) {
+                                TideCard(t, zone, p.latitude, p.longitude)
+                            }
+                        }
+                    }
+                    section("outside") {
+                        val today = forecast.daily.firstOrNull { it.date == java.time.LocalDate.now(zone).toString() }
+                        Fold(folds, "outside", "Outside today", listOfNotNull(
+                            today?.uvIndexMax?.let { "UV peak ${Format.uv(it)}" }, today?.sunset?.let { "sunset ${Format.time(it, zone)}" },
+                        ).joinToString(", ").ifEmpty { "Sun, UV and air" }) {
+                            OutdoorCard(forecast, state.air, skinType, zone, state.pollen, appSettings.walkWindows)
+                        }
+                    }
+                    section("garden") {
+                        Fold(folds, "garden", "Garden", state.garden?.status?.label ?: "Soil water, rain and washing") {
+                            GardenCard(state.garden, forecast, app.weathertrack.core.outdoor.Shelter.of(appSettings.gardenShelter).label, zone)
+                        }
+                    }
+                }
+                state.stored?.let { s ->
+                    section("updated") {
+                        Text(
+                            "Updated ${Format.ago(s.fetchedAtMs)} · Open-Meteo · stored as pull #${s.pullId}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
+        Column(Modifier.align(Alignment.TopCenter)) {
+            if (!headerShown) MiniBar(state.place?.name ?: "Today", forecast) { scope.launch { list.animateScrollToItem(0) } }
+            if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().then(if (headerShown) Modifier.statusBarsPadding() else Modifier))
+        }
     }
+
+    val open = explaining
+    if (open != null && forecast != null) {
+        val you = You(
+            petLimit = appSettings.petHotFeelsLike.toDouble(),
+            chilly = appSettings.learnedChilly.takeIf { appSettings.learnComfort && !it.isNaN() },
+            warm = appSettings.learnedWarm.takeIf { appSettings.learnComfort && !it.isNaN() },
+            umbrellaMaxGust = appSettings.umbrellaMaxGust.toDouble(), skinType = skinType,
+        )
+        ExplainSheet(open, forecast, state.walks, you, state.historyNotes, zone, onClose = { explaining = null })
+    }
+}
+
+/** A row of Today, inset from the edges. The sky at the top is the only thing that runs edge to edge. */
+private fun LazyListScope.section(key: String, content: @Composable () -> Unit) =
+    item(key = key) { Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { content() } }
+
+/** White status bar icons while the sky picture is behind them; put back when Today closes. */
+@Composable
+private fun StatusBarIcons(light: Boolean) {
+    val view = LocalView.current
+    val dark = isSystemInDarkTheme()
+    DisposableEffect(light, dark) {
+        val window = (view.context as? android.app.Activity)?.window
+        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
+        bars?.isAppearanceLightStatusBars = !light
+        onDispose { bars?.isAppearanceLightStatusBars = !dark }
+    }
+}
+
+/** "Rain likely 9:00 AM to 12:00 PM, about 4 mm", or that none is, for the next 24 hours. */
+private fun rainAhead(f: Forecast, zone: ZoneId): String {
+    val s = DayGraph.summary(DayGraph.window(f.hourly, System.currentTimeMillis() / 1000))
+    val from = s.rainFrom; val to = s.rainTo
+    if (from == null || to == null) return "No rain likely in the next 24 hours"
+    return "Rain likely ${Format.time(from, zone)} to ${Format.time(to, zone)}" + if (s.rainMm >= 0.5) ", about ${s.rainMm.roundToInt().coerceAtLeast(1)} mm" else ", light"
+}
+
+private fun surePreview(state: HomeState, zone: ZoneId): String {
+    val today = java.time.LocalDate.now(zone).toString()
+    val high = state.stored?.forecast?.daily?.firstOrNull { it.date == today }?.temperatureMax
+    val band = state.highBands[0]?.takeIf { it.confidence != Confidence.UNKNOWN }
+    val spread = state.spread.firstOrNull { it.date == today && it.models >= 2 }
+    return listOfNotNull(
+        if (high != null && band != null) "High likely ${Format.range(high + band.low, high + band.high, Format::temp, " to ")}" else null,
+        spread?.let { if (it.rainDisagrees || it.highsDisagree) "models disagree" else "models agree" },
+    ).joinToString(", ").replaceFirstChar(Char::uppercase).ifEmpty { "How often forecasts like this are right here" }
 }
 
 /**
@@ -229,7 +364,7 @@ private fun ReportRow(
     onFeel: (app.weathertrack.core.comfort.Feeling.Kind) -> Unit = {}, comfort: List<String> = emptyList(),
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Right now here:", style = MaterialTheme.typography.bodyMedium)
+        CardTitle("How is it right now?")
         app.weathertrack.ui.RainLevelButtons(onPick = onReport)
         // How you feel: saved with the weather at the time, so the app can learn your chilly point and pollen pattern.
         Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
@@ -256,7 +391,7 @@ private fun SureCard(state: HomeState, zone: ZoneId) {
     val cal = trust?.let { app.weathertrack.core.accuracy.Feedback.calibrated(it.reliability, j.maxRainProbability) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("How sure is this?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            CardTitle("How sure is this?")
             // Rain chance against what actually happened when forecasts said the same.
             val chance = j.maxRainProbability
             if (chance != null) {
@@ -334,7 +469,8 @@ private fun bandFor(bands: Map<Int, Band>, today: java.time.LocalDate, date: Str
 private fun PlacePicker(state: HomeState, onSelect: (Long) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }) {
+        // White, because it sits on the sky picture.
+        TextButton(onClick = { open = true }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) {
             Icon(Icons.Filled.LocationOn, contentDescription = null)
             Spacer(Modifier.width(4.dp))
             Text(state.place?.name ?: "Choose a place", style = MaterialTheme.typography.titleLarge)
@@ -366,33 +502,6 @@ private fun TriggerRow(triggers: List<Trigger>) {
             ) {
                 Text(t.text, color = fg, fontWeight = FontWeight.SemiBold)
             }
-        }
-    }
-}
-
-@Composable
-private fun NowRow(f: Forecast, clock: Pair<String, ZoneId>? = null) {
-    val c = f.current ?: return
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(Format.temp(c.temperature), fontSize = 56.sp, fontWeight = FontWeight.Light)
-        Spacer(Modifier.width(16.dp))
-        Column {
-            Text(WeatherCodes.describe(c.weatherCode), style = MaterialTheme.typography.titleMedium)
-            Text("Feels ${Format.temp(c.apparentTemperature)}", style = MaterialTheme.typography.bodyMedium)
-            // Wind: an arrow pointing the way it blows, the compass point it comes from, speed and gusts.
-            val dir = c.windDirection ?: f.hourly.firstOrNull { it.time + 3600 > c.time }?.windDirection
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                dir?.let { WindArrow(it, 16.dp); Spacer(Modifier.width(4.dp)) }
-                Text(
-                    "Wind ${app.weathertrack.core.wind.Wind.summary(c.windSpeed, c.windGusts, dir)}" +
-                        (app.weathertrack.core.wind.Wind.describe(c.windSpeed)?.let { " ($it)" } ?: ""),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            f.hourly.firstOrNull { it.time + 3600 > c.time }?.uvIndex?.let {
-                Text("UV ${Format.uv(it)}", style = MaterialTheme.typography.bodyMedium)
-            }
-            clock?.let { (name, other) -> Text(secondClock(name, other), style = MaterialTheme.typography.bodyMedium) }
         }
     }
 }
@@ -437,11 +546,6 @@ private fun secondClock(name: String, other: ZoneId): String {
         if (d.isAfter(local)) " tomorrow" else if (d.isBefore(local)) " yesterday" else ""
     }
     return "$name ${Format.time(now.epochSecond, other)}$day, $rel"
-}
-
-@Composable
-private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable

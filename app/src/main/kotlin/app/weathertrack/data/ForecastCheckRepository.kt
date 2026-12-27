@@ -216,6 +216,21 @@ class ForecastCheckRepository(
             }
         }
 
+    /**
+     * Temperature and moisture hour by hour since [from]: what happened where it's known, otherwise the
+     * newest forecast stored for that hour.
+     */
+    suspend fun pastAir(placeId: Long, from: Long, until: Long): List<app.weathertrack.core.comfort.AirPoint> {
+        val byTime = sortedMapOf<Long, app.weathertrack.core.comfort.AirPoint>()
+        dao.issuedNearTerm(placeId, from, until).sortedBy { it.issuedAt }.forEach { h ->
+            app.weathertrack.core.comfort.AirPoint.of(h.validTime, h.temperature, null, h.humidity)?.let { byTime[h.validTime] = it }
+        }
+        dao.observed(placeId, from).filter { it.validTime < until }.forEach { h ->
+            app.weathertrack.core.comfort.AirPoint.of(h.validTime, h.temperature, null, h.humidity)?.let { byTime[h.validTime] = it }
+        }
+        return byTime.values.toList()
+    }
+
     suspend fun reports(placeId: Long, from: Long): List<app.weathertrack.core.accuracy.RainReport> =
         reportDao.since(placeId, from).map {
             app.weathertrack.core.accuracy.RainReport(it.reportedAt, it.raining, it.forecastMm, it.radarHere,
