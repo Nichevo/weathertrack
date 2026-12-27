@@ -31,6 +31,7 @@ import app.weathertrack.data.net.HttpFetcher
 import app.weathertrack.export.DataExporter
 import app.weathertrack.notify.LockGlance
 import app.weathertrack.notify.Notifier
+import app.weathertrack.pc.PcSync
 import app.weathertrack.websync.NowSnapshot
 import app.weathertrack.websync.WebSync
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -81,7 +82,12 @@ class AppContainer(app: Application) {
     val storage = StorageMaintenance(app, database)
     val diagnostics = Diagnostics(app, database, storage)
     val webSync: WebSync = WebSync(app, database, backup, exporter)
-    private fun forgetWebState() = webSync.forgetState()
+    /** What the Windows app records for the places that aren't selected here. */
+    val pc: PcSync = PcSync(app, database, backup, unmetered = { webSync.unmetered() })
+    private fun forgetWebState() {
+        webSync.forgetState()
+        pc.forget()
+    }
     private var webPushJob: kotlinx.coroutines.Job? = null
 
     /**

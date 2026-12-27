@@ -2,6 +2,15 @@
 
 Each release adds a section at the top. The app shows the one matching the installed version.
 
+## 1.18 · Your PC can record your other places
+- New in the Windows app, under Settings: Record your other places on this PC. Every hour it saves the forecast for each place except the one selected on your phone, and every source for places with All sources on. It starts with Windows and keeps running by the clock when you close the window.
+- While it does, the phone fetches those places every 6 hours instead of every hour, and leaves their other sources to the PC. Your selected place, widgets and alerts work as before. This starts within about 6 hours of turning it on.
+- When you open one of those places, the phone fetches the PC's record of it from Dropbox and adds what it doesn't have. Places with All sources on are also brought in every 6 hours on Wi-Fi, so their scores keep going.
+- If the PC is off or asleep, only its hourly detail is missed. After a day without it, the phone goes back to fetching everything itself.
+- The PC and web pages read the PC's record as well as the phone's, on the Data page too.
+- Settings › Background refresh shows what the PC is recording and when it last did.
+- Needs Sync to web on, which tells the PC your places.
+
 ## 1.17 · Dropbox backup fix
 - Dropbox backups no longer fail with "restore-check.db doesn't exist". Two backups running at once, such as the weekly one and a tap on Back up now, shared one temporary file and removed it from under each other. They now take turns, each with its own file. Tap Back up now once after updating.
 - A backup carries on if you leave Settings while it runs, as long as Android keeps the app open.

@@ -80,6 +80,7 @@ class ForecastCheckViewModel(
     private val settings: SettingsRepository,
     private val weather: app.weathertrack.data.WeatherRepository,
     private val sources: app.weathertrack.data.SourceRepository,
+    private val pc: app.weathertrack.pc.PcSync,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ForecastCheckState())
     val state: StateFlow<ForecastCheckState> = _state
@@ -101,6 +102,7 @@ class ForecastCheckViewModel(
         _state.update { ForecastCheckState(place = place, period = it.period) }
         reload(place)
         if (!repo.syncedRecently(place.id)) sync()
+        if ((runCatchingCancellable { pc.bring(place) }.getOrNull() ?: 0) > 0) reload(place)
     }
 
     private suspend fun reload(place: PlaceEntity) {
@@ -198,7 +200,7 @@ class ForecastCheckViewModel(
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as WeatherApp
-                ForecastCheckViewModel(app.container.forecastCheck, app.container.places, app.container.settings, app.container.weather, app.container.sources)
+                ForecastCheckViewModel(app.container.forecastCheck, app.container.places, app.container.settings, app.container.weather, app.container.sources, app.container.pc)
             }
         }
     }

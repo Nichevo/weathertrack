@@ -178,7 +178,8 @@ fun PlacesScreen(onBack: (() -> Unit)? = null, vm: PlacesViewModel = viewModel(f
                 Text(
                     "Every saved place keeps its forecasts, actuals and history in the background. " +
                         "\"All sources\" also saves every forecast source each hour (about 13 downloads an hour per place), " +
-                        "which the Sources scores need. The selected place always does.",
+                        "which the Sources scores need. The selected place always does. " +
+                        "A PC with the Windows app can record the other places instead: turn it on in that app's Settings.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

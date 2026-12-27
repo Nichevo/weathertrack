@@ -1,0 +1,4 @@
+pull_id,place_id,issued_at,date,lead_days,weather_code,temperature_max,temperature_min,precipitation_sum,precipitation_probability_max,wind_gusts_max,uv_index_max
+-17984126560003,3,1798412656,2026-12-28,0,2,14.8,2.3,35.8,10,38.9,32.4
+-17984126560003,3,1798412656,2026-12-29,1,2,34.6,13.4,22.8,,29.3,39.3
+-17984126560003,3,1798412656,2026-12-30,2,63,39.8,19,17.1,90,35.9,27.3

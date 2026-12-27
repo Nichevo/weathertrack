@@ -1,15 +1,66 @@
-// Settings, only in the installed Windows app: which version runs, and updating it.
+// Settings, only in the installed Windows app: recording other places, which version runs, and updating it.
 import { esc, ago } from '../format.js';
-import { updateState, onUpdateState, lookNow, setAuto, updateAndRestart } from '../desktop.js';
+import { updateState, onUpdateState, lookNow, setAuto, updateAndRestart, recordView, setRecording } from '../desktop.js';
 
 let stop = null;
 
 export function render(el, { isCurrent }) {
-  el.innerHTML = '<h1>Settings</h1><div class="card" id="version" style="margin-top:12px"></div>';
+  el.innerHTML = '<h1>Settings</h1><div class="card" id="record" style="margin-top:12px"></div><div class="card" id="version" style="margin-top:12px"></div>';
+  drawRecord(el.querySelector('#record'), isCurrent);
   const box = el.querySelector('#version');
   stop?.();
   stop = onUpdateState(() => { if (isCurrent()) draw(box); else stop(); });
   draw(box);
+}
+
+let recordTimer = 0;
+let changing = false;
+let recordError = '';
+
+function recordStatus(v) {
+  if (v.replaced) return '<p>Another PC has taken over the recording, so it is off here.</p>';
+  if (!v.on) return '';
+  if (!v.signedIn) return '<p class="err">Paused: sign in to Dropbox first.</p>';
+  const names = v.places.map((p) => `<li>${esc(p.name)}${p.sources ? ' <span class="muted">with all sources</span>' : ''}</li>`).join('');
+  const size = v.bytes > 1048576 ? `${(v.bytes / 1048576).toFixed(1)} MB` : `${Math.round(v.bytes / 1024)} KB`;
+  return `${v.trouble ? `<p class="err" role="alert">${esc(v.trouble)} Trying again within 10 minutes.</p>` : ''}
+    <p role="status">${v.working ? 'Recording now…' : v.doneAt ? `Last recorded ${ago(v.doneAt * 1000)}.` : 'Starting…'} ${v.files ? `<span class="muted">${v.files} files in Dropbox, ${size}.</span>` : ''}</p>
+    ${names ? `<ul>${names}</ul>` : v.doneAt ? '<p>There are no other places to record: the phone has only the selected one.</p>' : ''}`;
+}
+
+async function drawRecord(box, isCurrent) {
+  clearTimeout(recordTimer);
+  if (!isCurrent()) return;
+  try {
+    const v = await recordView();
+    if (!isCurrent()) return;
+    const html = `
+      <h2>Record your other places on this PC</h2>
+      <label><input type="checkbox" id="recordOn" ${v.on ? 'checked' : ''} ${changing ? 'disabled' : ''}> Record every hour, and start with Windows</label>
+      ${recordError ? `<p class="err" role="alert">${esc(recordError)}</p>` : ''}
+      ${recordStatus(v)}
+      <p class="small muted">Saves the forecasts for every place except the one selected on your phone, so the phone can fetch those only every 6 hours.
+        Places with "All sources" on get every source too. Closing the window leaves it running by the clock; nothing is recorded while the PC is off or asleep.
+        If this PC records nothing for a day, the phone goes back to doing it all.</p>`;
+    if (box.dataset.html !== html) {
+      box.dataset.html = html;
+      box.innerHTML = html;
+      box.querySelector('#recordOn').onchange = async (e) => {
+        const on = e.target.checked;
+        changing = true;
+        recordError = '';
+        e.target.disabled = true;
+        try { await setRecording(on); } catch (err) { recordError = err?.message || String(err); }
+        changing = false;
+        box.dataset.html = '';
+        drawRecord(box, isCurrent);
+      };
+    }
+  } catch (e) {
+    box.innerHTML = `<p class="err">${esc(e?.message || e)}</p>`;
+  }
+  clearTimeout(recordTimer);
+  recordTimer = setTimeout(() => drawRecord(box, isCurrent), 2000);
 }
 
 const date = (v) => new Date(v).toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric' });

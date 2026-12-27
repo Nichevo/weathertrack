@@ -1,0 +1,5 @@
+https://api.open-meteo.com/v1/forecast?latitude=-10.1235&longitude=170.5000&hourly=temperature_2m,precipitation,precipitation_probability,wind_speed_10m,cloud_cover&models=ecmwf_ifs025,gfs_seamless,icon_seamless,ukmo_seamless,gem_seamless,jma_seamless,meteofrance_seamless,cma_grapes_global&forecast_days=3&past_hours=1&timezone=GMT&timeformat=unixtime&wind_speed_unit=kmh
+https://api.open-meteo.com/v1/forecast?latitude=-10.1235&longitude=170.5000&hourly=temperature_2m,precipitation,precipitation_probability&models=ecmwf_ifs025,gfs_seamless,icon_seamless&forecast_days=3&past_hours=1&timezone=GMT&timeformat=unixtime&wind_speed_unit=kmh
+https://ensemble-api.open-meteo.com/v1/ensemble?latitude=-10.1235&longitude=170.5000&hourly=temperature_2m,precipitation,wind_speed_10m,cloud_cover&models=gfs025&forecast_days=3&timezone=GMT&timeformat=unixtime&wind_speed_unit=kmh
+https://ensemble-api.open-meteo.com/v1/ensemble?latitude=-10.1235&longitude=170.5000&hourly=temperature_2m,precipitation&models=gfs025&forecast_days=3&timezone=GMT&timeformat=unixtime&wind_speed_unit=kmh
+https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=-10.123&lon=170.500

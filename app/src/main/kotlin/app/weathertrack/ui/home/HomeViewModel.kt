@@ -91,6 +91,7 @@ class HomeViewModel(
     private val extras: app.weathertrack.data.ExtrasRepository,
     private val sources: app.weathertrack.data.SourceRepository,
     private val climate: app.weathertrack.data.ClimateRepository,
+    private val pc: app.weathertrack.pc.PcSync,
 ) : ViewModel() {
     private val _state = MutableStateFlow(HomeState())
     val state: StateFlow<HomeState> = _state
@@ -219,8 +220,17 @@ class HomeViewModel(
 
     /** Pulls every forecast source (when due), then scores them and blends. */
     private suspend fun loadSources(place: PlaceEntity) {
-        val now = System.currentTimeMillis() / 1000
         runCatchingCancellable { sources.refresh(place, weather.issuedForecast(place), "app") }
+        showSources(place)
+        // A place the PC was recording: add its record, then score again with it.
+        if ((runCatchingCancellable { pc.bring(place) }.getOrNull() ?: 0) > 0) {
+            loadTrust(place)
+            showSources(place)
+        }
+    }
+
+    private suspend fun showSources(place: PlaceEntity) {
+        val now = System.currentTimeMillis() / 1000
         val view = runCatchingCancellable {
             val from = now - 60 * 86400L
             sources.view(place.id, Format.zone(place.timezone), forecastCheck.observed(place.id, from), forecastCheck.reports(place.id, from))
@@ -436,7 +446,7 @@ class HomeViewModel(
                 HomeViewModel(
                     app.container.weather, app.container.places, app.container.updateWidgets, app.container.settings,
                     app.container.forecastCheck, app.container.radarSpot, app.container.extras, app.container.sources,
-                    app.container.climate,
+                    app.container.climate, app.container.pc,
                 )
             }
         }

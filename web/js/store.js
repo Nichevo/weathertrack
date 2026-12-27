@@ -61,8 +61,24 @@ export function getNow(fresh = false) {
 }
 
 export function getManifest(fresh = false) {
-  if (fresh || !manifestP) manifestP = json('manifest.json').catch((e) => { manifestP = null; throw e; });
+  if (fresh || !manifestP) manifestP = bothManifests().catch((e) => { manifestP = null; throw e; });
   return manifestP;
+}
+
+/** The phone's list of files, with what the Windows app recorded (/pc) added to the same tables. */
+async function bothManifests() {
+  const [phone, pc] = await Promise.all([
+    json('manifest.json'),
+    json('/pc/manifest.json').catch((e) => { if (!(e instanceof NotFound)) console.warn("Couldn't read the PC's record", e); return null; }),
+  ]);
+  if (!pc) return phone;
+  phone.pcAt = pc.generatedAt;
+  for (const [name, t] of Object.entries(pc.tables || {})) {
+    const mine = (phone.tables ||= {})[name];
+    // The PC's files are named by day and place, so they never share a name with the phone's.
+    phone.tables[name] = mine ? { ...mine, parts: { ...mine.parts, ...t.parts } } : t;
+  }
+  return phone;
 }
 
 export function refreshAll() {

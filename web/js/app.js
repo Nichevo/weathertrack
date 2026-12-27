@@ -137,7 +137,7 @@ function header(now, manifest) {
   const nowAt = now?.generatedAt;
   const dataAt = manifest?.generatedAt;
   topRight.innerHTML = `
-    <span title="When the phone last sent today's summary and the data files">Phone: ${ago(nowAt)}${dataAt ? ` · data ${ago(dataAt)}` : ''}</span>
+    <span title="When the phone last sent today's summary and the data files, and when the PC last sent its record">Phone: ${ago(nowAt)}${dataAt ? ` · data ${ago(dataAt)}` : ''}${manifest?.pcAt ? ` · PC ${ago(manifest.pcAt)}` : ''}</span>
     <button id="refresh" title="Fetch the latest from Dropbox">Refresh</button>`;
   document.getElementById('refresh').onclick = () => { refreshAll(); route(); };
   foot.innerHTML = `
@@ -149,6 +149,7 @@ function header(now, manifest) {
 }
 
 async function signOut() {
+  desktop.shareSignIn(null);
   await dbx.signOut();
   await clearCache();
   location.reload();
@@ -175,6 +176,7 @@ async function onVisible() {
 
 async function route() {
   const seq = ++renderSeq;
+  desktop.shareSignIn(dbx.credentials());
   // Settings needs nothing from Dropbox, so updating works even when signed out or when Dropbox doesn't answer.
   if (desktop.inApp && location.hash === '#settings') return showSettings(seq);
   if (!dbx.signedIn()) return signInPage();

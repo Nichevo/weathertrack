@@ -11,6 +11,7 @@ import app.weathertrack.core.kit.KitAdvisor
 import app.weathertrack.core.model.WeatherCodes
 import app.weathertrack.core.outdoor.Garden
 import app.weathertrack.core.outdoor.Shelter
+import app.weathertrack.core.pc.PcRecord
 import app.weathertrack.core.sources.Sources
 import app.weathertrack.core.util.runCatchingCancellable
 import app.weathertrack.core.walk.WalkPlanner
@@ -69,10 +70,12 @@ object NowSnapshot {
         // Everything that reads the database or the network first; the JSON builders below can't suspend.
         val trust = if (f == null) null else runCatchingCancellable { c.forecastCheck.trustRecord(p, cfg.jacketThresholds, cfg.morningTime.hour) }.getOrNull()
         val band0 = if (f == null) null else runCatchingCancellable { c.forecastCheck.highBands(p)[0] }.getOrNull()
-        val spread = if (f == null) null else runCatchingCancellable { c.extras.spread(p, "background") }.getOrNull()
+        // A place the PC records is only fetched every 6 hours here, and these go with it.
+        val maxAge = if (p.id != c.places.selected()?.id && c.pc.covers(p)) PcRecord.OTHERS_EVERY_MS else null
+        val spread = if (f == null) null else runCatchingCancellable { c.extras.spread(p, "background", maxAge) }.getOrNull()
         val warnings = if (f == null) null else runCatchingCancellable { c.extras.warnings(p, "background") }.getOrNull()
         val garden = if (f == null) null else runCatchingCancellable {
-            val days = c.extras.garden(p, "background")
+            val days = c.extras.garden(p, "background", maxAge)
             val reports = c.forecastCheck.reports(p.id, now - 31 * 86400L).filter { it.raining }
                 .groupBy { Instant.ofEpochSecond(it.time).atZone(zone).toLocalDate() }
                 .mapNotNull { (d, rs) -> rs.map { it.effectiveLevel ?: RainLevel.RAIN }.maxOrNull()?.let { d to it } }
@@ -89,6 +92,8 @@ object NowSnapshot {
             put("id", p.id); put("name", p.name); put("region", p.region ?: ""); put("country", p.country ?: "")
             put("lat", p.latitude); put("lon", p.longitude); put("timezone", zone.id); put("isDevice", p.isDeviceLocation)
             put("sortOrder", p.sortOrder)
+            // For the Windows app, which records every place but the selected one.
+            put("savesSources", c.places.savesSources(p.id))
             if (f == null) return@buildJsonObject
             stored?.fetchedAtMs?.let { put("fetchedAt", it) }
             f.current?.let { cur ->

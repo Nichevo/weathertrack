@@ -1,14 +1,23 @@
-//! The Windows app: the web page from `web/` in a window of its own, plus updates.
+//! The Windows app: the web page from `web/` in a window of its own, plus updates and, if turned on,
+//! recording forecasts in the background (see the recorder crate).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
-use tauri::{AppHandle, Manager, State, Url, WebviewUrl};
+use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WindowEvent};
+use weathertrack_recorder::{Hosts, Recorder, SignIn};
 use weathertrack_updates::{now_ms, Source, Updater, View};
 
 type Updates<'a> = State<'a, Arc<Updater>>;
+type Records<'a> = State<'a, Arc<Recorder>>;
+
+/// Given to the app when Windows starts it: no window, only the icon by the clock.
+const IN_BACKGROUND: &str = "--background";
+const TRAY: &str = "main";
 
 /// Runs slow work off the window's thread.
 async fn away<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
@@ -63,6 +72,105 @@ async fn update_restart(app: AppHandle, u: Updates<'_>) -> Result<(), String> {
     .await
 }
 
+#[tauri::command]
+fn record_view(r: Records) -> weathertrack_recorder::View {
+    r.view()
+}
+
+/// The page's Dropbox sign-in, for as long as the app runs. Nothing when signed out.
+#[tauri::command]
+fn record_sign_in(r: Records, key: Option<String>, refresh: Option<String>) {
+    r.sign_in(key.zip(refresh).map(|(key, refresh)| SignIn { key, refresh }));
+}
+
+/// Turns recording on or off, and with it starting along with Windows and the icon by the clock.
+#[tauri::command]
+async fn record_set(app: AppHandle, r: Records<'_>, on: bool) -> Result<(), String> {
+    let r = r.inner().clone();
+    away(move || {
+        start_with_windows(on)?;
+        r.set_on(on, now_s())
+    })
+    .await?;
+    show_tray(&app, on);
+    Ok(())
+}
+
+fn now_s() -> i64 {
+    (now_ms() / 1000) as i64
+}
+
+#[cfg(windows)]
+fn start_with_windows(on: bool) -> Result<(), String> {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    let set = || -> std::io::Result<()> {
+        // installer.nsh removes this name when the app is uninstalled.
+        let (run, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run")?;
+        if on {
+            return run.set_value("WeatherTrack", &format!("\"{}\" {IN_BACKGROUND}", std::env::current_exe()?.display()));
+        }
+        match run.delete_value("WeatherTrack") {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    };
+    set().map_err(|e| format!("Couldn't change whether it starts with Windows ({e})."))
+}
+
+#[cfg(not(windows))]
+fn start_with_windows(_on: bool) -> Result<(), String> {
+    Ok(())
+}
+
+fn show_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+fn show_tray(app: &AppHandle, on: bool) {
+    if let Some(t) = app.tray_by_id(TRAY) {
+        let _ = t.set_visible(on);
+    }
+}
+
+/// The icon by the clock, there while the app records: a click opens the window, its menu can quit.
+fn add_tray(app: &tauri::App, on: bool) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open WeatherTrack", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit (stops recording until you open it again)", true, None::<&str>)?;
+    let mut tray = TrayIconBuilder::with_id(TRAY)
+        .tooltip("WeatherTrack is recording your other places")
+        .menu(&Menu::with_items(app, &[&open, &quit])?)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id().as_ref() {
+            "quit" => app.exit(0),
+            _ => show_window(app),
+        })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                show_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?.set_visible(on)
+}
+
+/// Recording ended by itself because another PC took over. Nothing is left to do in the background, so
+/// an app without a window closes. Settings says why the next time it is opened.
+fn stopped(app: &AppHandle) {
+    if let Err(e) = start_with_windows(false) {
+        eprintln!("{e}");
+    }
+    show_tray(app, false);
+    if app.get_webview_window("main").is_some_and(|w| !w.is_visible().unwrap_or(true)) {
+        app.exit(0);
+    }
+}
+
 fn stand_in() -> Option<Source> {
     Source::stand_in(&std::env::var("WEATHERTRACK_UPDATE_SERVER").ok()?)
 }
@@ -90,16 +198,24 @@ fn main() {
     tauri::Builder::default()
         // Opening it a second time shows the window that is already there. Two running copies would
         // also keep the installer from replacing the app.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.show();
-                let _ = w.set_focus();
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|a| a == IN_BACKGROUND) {
+                show_window(app);
             }
         }))
         .invoke_handler(tauri::generate_handler![
-            update_view, update_seen, update_auto, update_look, update_fetch, update_cancel, update_restart
+            update_view, update_seen, update_auto, update_look, update_fetch, update_cancel, update_restart,
+            record_view, record_sign_in, record_set
         ])
+        // While it records, closing the window leaves the app running.
+        .on_window_event(|window, e| {
+            if let WindowEvent::CloseRequested { api, .. } = e {
+                if window.state::<Arc<Recorder>>().is_on() {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .setup(|app| {
             let updater = Arc::new(Updater::open(
                 &app.package_info().version.to_string(),
@@ -108,8 +224,16 @@ fn main() {
             ));
             app.manage(updater.clone());
 
+            let hosts = std::env::var("WEATHERTRACK_RECORD_SERVER").ok().and_then(|a| Hosts::stand_in(&a)).unwrap_or_else(Hosts::real);
+            let recorder = Arc::new(Recorder::open(&app.package_info().version.to_string(), &app.path().app_local_data_dir()?.join("record"), hosts));
+            app.manage(recorder.clone());
+            add_tray(app, recorder.is_on())?;
+            // Without recording there is no icon to open the window with, so then it always shows.
+            let hidden = recorder.is_on() && std::env::args().any(|a| a == IN_BACKGROUND);
+
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("WeatherTrack")
+                .visible(!hidden)
                 .inner_size(1280.0, 860.0)
                 .min_inner_size(420.0, 480.0)
                 .on_navigation(|url| {
@@ -125,7 +249,18 @@ fn main() {
                 })
                 .build()?;
 
-            // Neither of these ever holds up the window.
+            // None of these ever holds up the window.
+            let app = app.handle().clone();
+            std::thread::spawn(move || loop {
+                // Often enough to notice soon after the PC wakes up.
+                std::thread::sleep(Duration::from_secs(5));
+                if recorder.due(now_s()) {
+                    recorder.run(now_s());
+                    if !recorder.is_on() {
+                        stopped(&app);
+                    }
+                }
+            });
             let u = updater.clone();
             std::thread::spawn(move || {
                 for _ in 0..60 {

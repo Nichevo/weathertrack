@@ -20,3 +20,10 @@
     Pop $0
   ${EndIf}
 !macroend
+
+; Recording starts the app along with Windows (start_with_windows in main.rs). An update keeps that.
+!macro NSIS_HOOK_POSTUNINSTALL
+  ${If} $UpdateMode <> 1
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "WeatherTrack"
+  ${EndIf}
+!macroend

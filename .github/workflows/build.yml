@@ -92,7 +92,7 @@ jobs:
           Automatic build of ${GITHUB_SHA::7}. Install over the previous version; your stored data is kept." \
             --latest
 
-  # Backups made and checked on a real Android. It doesn't hold up the release above.
+  # Backups, and adding the PC's record, on a real Android. It doesn't hold up the release above.
   backup-test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -116,7 +116,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: ./gradlew --no-daemon :app:connectedDebugAndroidTest || { adb logcat -d | grep -iE "BackupCheckTest|SQLite|DatabaseErrorHandler" | tail -80; exit 1; }
+          script: ./gradlew --no-daemon :app:connectedDebugAndroidTest || { adb logcat -d | grep -iE "BackupCheckTest|PcSyncTest|SQLite|DatabaseErrorHandler" | tail -80; exit 1; }
 
   # The Windows app in desktop/. It never holds up the Android release above.
   windows:

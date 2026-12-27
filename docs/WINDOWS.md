@@ -21,6 +21,26 @@ The page is inside the app, so it needs no website. The data still comes straigh
 - What it keeps is in `%LOCALAPPDATA%\app.weathertrack.desktop`: `updates.json`, and WebView2's storage with the sign-in.
 - The list of versions is public. If the repository is ever made private, updating stops until the app is given a key.
 
+## Recording your other places
+**Settings › Record your other places on this PC** takes work off the phone. It is off until you turn it on, and needs
+Sync to web on the phone.
+
+- Every hour it fetches the forecast for every place except the one selected on the phone, and every source for places with
+  "All sources" on. The requests and the rows are the phone's own.
+- It starts with Windows (`--background`, no window) and stays by the clock when the window is closed. Quit is in that icon's menu.
+- Rows go into `%LOCALAPPDATA%\app.weathertrack.desktop\record` first, then to `/pc` in the Dropbox app folder:
+  `data/<table>/<place>/<UTC day>.csv.gz`, `manifest.json` and `status.json`. Only this app writes there and only the phone
+  writes `/web`, so they never overwrite each other. Files stay on the PC for 3 days after they are sent.
+- Row ids are below zero and always the same for the same row; the phone's are above it. So adding a file twice changes nothing.
+- One PC records at a time. Turning it on somewhere else takes over that record, and the first one turns itself off and no longer starts with Windows.
+- Off or asleep, nothing is recorded: those hours stay empty. It carries on when the PC wakes. It never keeps the PC awake.
+- Raw answers aren't kept, so values that are only in those (such as pressure and dew point) come from the phone's 6-hourly fetches.
+
+The phone (`PcSync.kt`) reads `status.json` about every 6 hours. While a place's forecast there is under a day old, the hourly run
+fetches that place every 6 hours only and leaves its sources to the PC. Older than that, or turned off, and the phone does it all again.
+Opening a place brings in up to 62 days of the PC's record (2 on mobile data); places with "All sources" on are brought in every
+6 hours on Wi-Fi. These rows aren't sent back to `/web`.
+
 ## One repository, two apps
 A merge to `main` makes one release, `v<release line>.<build number>`, for both apps:
 
@@ -33,7 +53,10 @@ A merge to `main` makes one release, `v<release line>.<build number>`, for both 
 - `desktop/updates`: finding, fetching and checking versions. No window code; `cargo test` runs anywhere.
 - `desktop/app`: the window and the commands the page calls. `web/js/desktop.js` and `web/js/pages/settings.js` are the page's side;
   they do nothing on the web.
+- `desktop/recorder`: recording, with no window code either. `tests/data` holds answers and the rows expected from them, and the
+  Android app's `PcRecordTest` reads the same files, so the two sides can't drift apart.
 - The Content-Security-Policy in `desktop/app/tauri.conf.json` must match `web/_headers`; a test checks it.
 - `tools/desktop_test/install_test.cjs` runs in CI on Windows: it installs the app, offers it a newer build from a stand-in for
   GitHub (`WEATHERTRACK_UPDATE_SERVER`, only `http://127.0.0.1:<port>`), clicks **Update and restart** and checks the result,
-  also with an app that takes 6 seconds to close.
+  also with an app that takes 6 seconds to close. Then it turns recording on against a stand-in (`WEATHERTRACK_RECORD_SERVER`)
+  and checks closing the window, starting with Windows and turning it off.

@@ -14,14 +14,18 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Pulls a forecast for every saved place about once an hour, so there is a continuous record of
- * forecasts as issued for the forecast-accuracy check.
+ * forecasts as issued for the forecast-accuracy check. Places the Windows app is recording are fetched
+ * only every 6 hours, except the selected one, which is always kept up to date here.
  */
 class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val container = (applicationContext as WeatherApp).container
         container.places.ensureDefaults()
         var failures = 0
-        for (place in container.places.all()) {
+        container.pc.look()
+        val selected = container.places.selected()?.id
+        val due = container.places.all().filter { it.id == selected || container.pc.due(it) }
+        for (place in due) {
             runCatching { container.weather.refreshForecast(place, trigger = "background") }
                 .onFailure { failures++; Log.w(TAG, "Refresh failed for place ${place.id}", it) }
         }
@@ -29,6 +33,16 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         // Every forecast source for the selected place, and for any place set to save them, so their
         // records build up for the blend and the source scores.
         for (place in places.filter { container.places.savesSources(it.id) }) {
+            if (place.id != selected && container.pc.covers(place)) {
+                // The PC fetches these. Its record comes in with the 6-hourly forecast, on Wi-Fi, to keep the scores going.
+                if (place in due && container.webSync.unmetered()) {
+                    runCatching { container.pc.bring(place) }.onFailure {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        Log.w(TAG, "Couldn't fetch the PC's record for place ${place.id}", it)
+                    }
+                }
+                continue
+            }
             runCatching { container.sources.refresh(place, container.weather.issuedForecast(place), "background") }
                 .onFailure { Log.w(TAG, "Sources refresh failed for place ${place.id}", it) }
         }

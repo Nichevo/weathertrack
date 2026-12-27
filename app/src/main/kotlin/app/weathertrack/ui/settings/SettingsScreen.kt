@@ -221,6 +221,7 @@ fun SettingsScreen(
 
             Section("Background refresh")
             Note("How often every saved place is pulled and stored.")
+            PcNote()
             val options = listOf(30 to "30 min", 60 to "1 hour", 180 to "3 hours")
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 options.forEachIndexed { i, (minutes, label) ->

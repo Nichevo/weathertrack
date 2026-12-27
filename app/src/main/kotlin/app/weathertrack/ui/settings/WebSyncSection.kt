@@ -87,3 +87,24 @@ fun WebSyncSection(on: Boolean, onChange: (Boolean) -> Unit) {
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
 }
+
+/** What a PC is recording for this phone, if one ever has (see [app.weathertrack.pc.PcSync]). */
+@Composable
+fun PcNote() {
+    val container = (LocalContext.current.applicationContext as WeatherApp).container
+    val status = remember { container.pc.status() } ?: return
+    var places by remember { mutableStateOf<List<String>>(emptyList()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val selected = container.places.selected()?.id
+        places = container.places.all().filter { it.id != selected && container.pc.covers(it) }.map { it.name }
+    }
+    val last = if (status.lastAt > 0) Format.ago(status.lastAt) else "never"
+    Text(
+        when {
+            places.isNotEmpty() -> "Your PC records ${places.joinToString(", ")}, so this phone fetches ${if (places.size == 1) "it" else "them"} every 6 hours. Last known: $last."
+            !status.active -> "Recording on your PC is off, so this phone fetches every place."
+            else -> "Your PC last recorded $last, so this phone fetches every place itself."
+        },
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}

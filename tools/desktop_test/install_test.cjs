@@ -67,6 +67,34 @@ const server = http.createServer((req, res) => {
   ]));
 });
 
+// ---- The stand-in for Dropbox and the weather services, for recording ----
+const answers = path.join(__dirname, '../../desktop/recorder/tests/data');
+const place = (id) => ({ id, name: `Place ${id}`, lat: -10 - id, lon: 170, savesSources: id === 2 });
+const world = { '/web/now.json': Buffer.from(JSON.stringify({ selectedPlaceId: 1, places: [place(1), place(2)] })) };
+const records = http.createServer((req, res) => {
+  const chunks = [];
+  req.on('data', (c) => chunks.push(c)).on('end', () => {
+    const service = req.url.split('/')[1];
+    if (service === 'dropbox') return res.end('{"access_token":"A"}');
+    if (service === 'content') {
+      const file = JSON.parse(req.headers['dropbox-api-arg']).path;
+      if (req.url.endsWith('/upload')) { world[file] = Buffer.concat(chunks); return res.end('{}'); }
+      return world[file] ? res.end(world[file]) : res.writeHead(409).end('{"error_summary":"path/not_found/"}');
+    }
+    const name = { ensemble: 'ensemble', metno: 'metno' }[service] || (req.url.includes('&models=') ? 'models' : 'forecast');
+    return res.end(fs.readFileSync(path.join(answers, `${name}.json`)));
+  });
+});
+const pcStatus = () => JSON.parse(world['/pc/status.json'] || '{}');
+// The app's own window, by its title. The process also has helper windows that count as visible but show nothing.
+const windowShown = () => ps(`Add-Type -Namespace W -Name U -MemberDefinition '
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(IntPtr c, string title);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);'
+  $w = [W.U]::FindWindowW([IntPtr]::Zero, 'WeatherTrack')
+  if ($w -eq [IntPtr]::Zero) { throw 'no window' }
+  [W.U]::IsWindowVisible($w)`) === 'True';
+const startsWithWindows = () => ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').WeatherTrack");
+
 /** Lets this test look inside the window. A policy, because WebView2 can ignore the environment variable for it. */
 function allowDebugging(on) {
   for (const root of ['HKCU', 'HKLM']) {
@@ -77,10 +105,11 @@ function allowDebugging(on) {
 }
 
 let browser = null;
-async function open(extra = {}) {
-  spawn(EXE, [], {
+async function open(extra = {}, args = []) {
+  spawn(EXE, args, {
     detached: true, stdio: 'ignore',
-    env: { ...process.env, ...extra, WEATHERTRACK_UPDATE_SERVER: `http://127.0.0.1:${server.address().port}` },
+    env: { ...process.env, ...extra, WEATHERTRACK_UPDATE_SERVER: `http://127.0.0.1:${server.address().port}`,
+      WEATHERTRACK_RECORD_SERVER: `http://127.0.0.1:${records.address().port}` },
   }).unref();
   browser = await until('the window opens', () => chromium.connectOverCDP(`http://127.0.0.1:${CDP}`));
   const page = await until('the page loads', () => browser.contexts()[0].pages().find((p) => p.url().includes('tauri.localhost')));
@@ -119,6 +148,7 @@ async function update(page) {
 (async () => {
   fs.mkdirSync(shots, { recursive: true });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  await new Promise((ok) => records.listen(0, '127.0.0.1', ok));
   let page;
   let first;
 
@@ -231,8 +261,57 @@ async function update(page) {
     await update(page);
   });
 
+  await check('records other places, and starts with Windows', async () => {
+    await close();
+    page = await open();
+    await page.evaluate(() => { localStorage.setItem('wt.appKey', 'testkey123'); localStorage.setItem('wt.refreshToken', 'made up'); });
+    await page.goto('http://tauri.localhost/#settings');
+    await page.reload();
+    await page.click('#recordOn');
+    await page.locator('#record', { hasText: 'Last recorded' }).waitFor();
+    assert.match(await page.locator('#record li').first().textContent(), /Place 2 with all sources/);
+    assert.equal(await page.locator('#record .err').count(), 0);
+    assert.equal(pcStatus().active, true);
+    assert.ok(Object.keys(world).some((f) => f.startsWith('/pc/data/source_hour/2/')) && !Object.keys(world).some((f) => /\/1\/[^/]*$/.test(f)));
+    assert.equal(startsWithWindows().toLowerCase(), `"${EXE}" --background`.toLowerCase());
+    await page.screenshot({ path: path.join(shots, 'recording.png') });
+  });
+
+  await check('closing the window leaves it recording, and opening it again shows the window', async () => {
+    const before = pids();
+    assert.equal(windowShown(), true);
+    execFileSync('taskkill', ['/IM', 'weathertrack.exe'], { stdio: 'ignore' }); // asks the window to close
+    await until('the window is hidden', () => windowShown() === false, 20_000);
+    assert.deepEqual(pids(), before);
+    spawn(EXE, [], { detached: true, stdio: 'ignore' }).unref();
+    await until('the window is back', () => windowShown() && pids().length === 1);
+    assert.deepEqual(pids(), before);
+  });
+
+  await check('started by Windows it records without a window', async () => {
+    await browser.close().catch(() => {});
+    execFileSync('taskkill', ['/F', '/IM', 'weathertrack.exe'], { stdio: 'ignore' });
+    await until('it is gone', () => pids().length === 0);
+    const { seenAt } = pcStatus();
+    page = await open({}, ['--background']);
+    await until('it records again', () => pcStatus().seenAt > seenAt);
+    assert.equal(windowShown(), false);
+  });
+
+  await check('turned off, it tells the phone, no longer starts with Windows, and closes', async () => {
+    spawn(EXE, [], { detached: true, stdio: 'ignore' }).unref(); // as someone would, to get to Settings
+    await until('the window is there', windowShown);
+    await page.goto('http://tauri.localhost/#settings');
+    await page.click('#recordOn');
+    await until('the phone is told', () => pcStatus().active === false);
+    await until('it is off', () => startsWithWindows() === '');
+    await until('the page agrees', async () => !(await page.locator('#recordOn').isChecked()) && (await page.locator('#recordOn').isEnabled()));
+    await close();
+  });
+
   await close().catch(() => {});
   allowDebugging(false);
+  records.close();
   server.close();
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
