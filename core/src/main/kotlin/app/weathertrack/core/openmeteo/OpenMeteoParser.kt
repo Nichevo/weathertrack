@@ -47,6 +47,7 @@ object OpenMeteoParser {
             val cch = h.doubles("cloud_cover_high")
             val sw = h.doubles("shortwave_radiation")
             val dp = h.doubles("dew_point_2m")
+            val pr = h.doubles("pressure_msl")
             times.mapIndexedNotNull { i, time ->
                 time ?: return@mapIndexedNotNull null
                 HourPoint(
@@ -68,6 +69,7 @@ object OpenMeteoParser {
                     cloudCoverHigh = cch.at(i),
                     shortwaveRadiation = sw.at(i),
                     dewPoint = dp.at(i),
+                    pressure = pr.at(i),
                 )
             }
         } ?: emptyList()

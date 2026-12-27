@@ -73,6 +73,12 @@ data class HomeState(
     val gardenDays: List<app.weathertrack.core.outdoor.GardenDay> = emptyList(),
     val gardenReports: Map<java.time.LocalDate, app.weathertrack.core.accuracy.RainLevel> = emptyMap(),
     val garden: app.weathertrack.core.outdoor.GardenOutlook? = null,
+    /** For the comfort map: the last day's air, your Chilly and Too warm taps from the last year, and the zone they set. */
+    val pastAir: List<app.weathertrack.core.comfort.AirPoint> = emptyList(),
+    val comfortTaps: List<app.weathertrack.core.comfort.Feeling> = emptyList(),
+    val comfortZone: app.weathertrack.core.comfort.ComfortZone = app.weathertrack.core.comfort.ComfortMap.STANDARD,
+    /** How today compares with the same time of year in the stored history, for the explainers. */
+    val historyNotes: Map<app.weathertrack.core.learn.Measure, HistoryNote> = emptyMap(),
 )
 
 class HomeViewModel(
@@ -84,6 +90,7 @@ class HomeViewModel(
     private val radarSpot: app.weathertrack.map.RadarSpotChecker,
     private val extras: app.weathertrack.data.ExtrasRepository,
     private val sources: app.weathertrack.data.SourceRepository,
+    private val climate: app.weathertrack.data.ClimateRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(HomeState())
     val state: StateFlow<HomeState> = _state
@@ -132,6 +139,7 @@ class HomeViewModel(
                     sources = if (same) it.sources else null,
                     gardenDays = if (same) it.gardenDays else emptyList(), gardenReports = if (same) it.gardenReports else emptyMap(),
                     garden = if (same) it.garden else null,
+                    pastAir = if (same) it.pastAir else emptyList(), historyNotes = if (same) it.historyNotes else emptyMap(),
                     trust = if (same) it.trust else null, highBands = if (same) it.highBands else emptyMap(),
                 )
             }
@@ -140,6 +148,7 @@ class HomeViewModel(
             if (cached == null || System.currentTimeMillis() - cached.fetchedAtMs > 20 * 60_000) refresh("app")
             loadRadar(place)
             launch { loadExtras(place) }
+            launch { loadAir(place) }
             loadBands(place)
         }
     }
@@ -166,6 +175,8 @@ class HomeViewModel(
         }.getOrElse { runCatchingCancellable { forecastCheck.highBands(place, dayRegimes = dayRegimes(place)) }.getOrDefault(emptyMap()) }
         if (_state.value.place?.id == place.id) _state.update { it.copy(highBands = bands) }
         loadTrust(place)
+        // The check above may have brought in what really happened over the last day.
+        loadAir(place)
         loadFans(place)
         loadSources(place)
     }
@@ -244,6 +255,46 @@ class HomeViewModel(
         recompute()
     }
 
+    /** The last day's air for the comfort map, and how today compares with this time of year in the history. */
+    private suspend fun loadAir(place: PlaceEntity) {
+        val now = System.currentTimeMillis() / 1000
+        val zone = Format.zone(place.timezone)
+        val past = runCatchingCancellable { forecastCheck.pastAir(place.id, now - 25 * 3600L, now) }.getOrDefault(emptyList())
+        if (_state.value.place?.id == place.id) _state.update { it.copy(pastAir = past) }
+        val f = weather.cachedForecast(place)?.forecast ?: return
+        val notes = runCatchingCancellable {
+            val days = climate.days(place.id)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { historyNotes(days, past, f, zone) }
+        }.getOrDefault(emptyMap())
+        if (_state.value.place?.id == place.id) _state.update { it.copy(historyNotes = notes) }
+    }
+
+    /** Daily figures for today (past hours plus the forecast for the rest) against the same dates in other years. */
+    private fun historyNotes(
+        days: List<app.weathertrack.core.climate.ClimateDay>, past: List<app.weathertrack.core.comfort.AirPoint>,
+        f: app.weathertrack.core.model.Forecast, zone: java.time.ZoneId,
+    ): Map<app.weathertrack.core.learn.Measure, HistoryNote> {
+        val explain = app.weathertrack.core.learn.Explain
+        val today = java.time.LocalDate.now(zone)
+        val air = (past + f.hourly.mapNotNull { app.weathertrack.core.comfort.AirPoint.of(it) }).associateBy { it.time }.values
+            .filter { java.time.Instant.ofEpochSecond(it.time).atZone(zone).toLocalDate() == today }
+        return buildMap {
+            f.daily.firstOrNull { it.date == today.toString() }?.temperatureMax?.let { high ->
+                explain.compare(days.mapNotNull { d -> d.tempMax?.let { d.date to it } }, today, high)
+                    ?.let { put(app.weathertrack.core.learn.Measure.FEELS, HistoryNote("Today's high of ${Format.temp(high)}", high, it)) }
+            }
+            // An average needs most of the day behind it.
+            if (air.size >= 20) {
+                val dew = air.map { it.dewPoint }.average()
+                explain.compare(days.mapNotNull { d -> d.dewPointMean?.let { d.date to it } }, today, dew)
+                    ?.let { put(app.weathertrack.core.learn.Measure.DEW, HistoryNote("Today's average of ${Format.temp(dew)}", dew, it)) }
+                val rh = air.map { app.weathertrack.core.comfort.Moisture.humidity(it.temperature, it.dewPoint) }.average()
+                explain.compare(days.mapNotNull { d -> d.humidityMean?.let { d.date to it } }, today, rh)
+                    ?.let { put(app.weathertrack.core.learn.Measure.HUMIDITY, HistoryNote("Today's average of ${Format.pct(rh)}", rh, it)) }
+            }
+        }
+    }
+
     private suspend fun loadTrust(place: PlaceEntity) {
         val cfg = settings.current
         val trust = runCatchingCancellable { forecastCheck.trustRecord(place, cfg.jacketThresholds, cfg.morningTime.hour) }.getOrNull()
@@ -303,6 +354,15 @@ class HomeViewModel(
         val pollen = runCatchingCancellable { forecastCheck.pollen(place, weather.issuedForecast(place)?.forecast) }
             .onFailure { android.util.Log.w("Home", "Pollen estimate failed", it) }.getOrNull()
         if (_state.value.place?.id == place.id) _state.update { it.copy(pollen = pollen) }
+        // The comfort map: your taps everywhere, and the zone they set (the standard one with learning switched off).
+        runCatchingCancellable {
+            val now = System.currentTimeMillis() / 1000
+            val taps = forecastCheck.allFeelings(now - 365 * 86400L)
+                .filter { it.kind == app.weathertrack.core.comfort.Feeling.Kind.CHILLY || it.kind == app.weathertrack.core.comfort.Feeling.Kind.WARM }
+            val map = app.weathertrack.core.comfort.ComfortMap
+            val learned = if (settings.current.learnComfort) map.zone(taps, now) else map.STANDARD
+            _state.update { it.copy(comfortTaps = taps, comfortZone = learned) }
+        }
         // Keep the learned comfort points in settings, where the jacket call, alerts and walks read them.
         runCatchingCancellable {
             val now = System.currentTimeMillis() / 1000
@@ -376,6 +436,7 @@ class HomeViewModel(
                 HomeViewModel(
                     app.container.weather, app.container.places, app.container.updateWidgets, app.container.settings,
                     app.container.forecastCheck, app.container.radarSpot, app.container.extras, app.container.sources,
+                    app.container.climate,
                 )
             }
         }

@@ -163,8 +163,7 @@ fun GardenCard(g: GardenOutlook?, f: Forecast, shelterLabel: String, zone: ZoneI
     val today = LocalDate.now(zone)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Garden", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            CardTitle("Garden") {
                 g?.let {
                     val (bg, fg) = statusColours(it.status)
                     Box(Modifier.clip(RoundedCornerShape(12.dp)).background(bg).padding(horizontal = 10.dp, vertical = 4.dp)) {

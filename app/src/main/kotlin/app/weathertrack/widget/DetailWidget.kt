@@ -44,7 +44,7 @@ import app.weathertrack.core.jacket.Verdict
 import app.weathertrack.core.model.DayPoint
 import app.weathertrack.core.model.Forecast
 import app.weathertrack.core.model.HourPoint
-import app.weathertrack.core.model.Sky
+import app.weathertrack.ui.drawable
 import app.weathertrack.core.model.WeatherCodes
 import app.weathertrack.core.walk.WalkForecast
 import app.weathertrack.core.walk.WalkPlanner
@@ -380,25 +380,8 @@ private fun SecondClock(name: String, zone: ZoneId) {
 }
 
 /** The background picture for the weather now (drawn by tools/widget_skies). */
-private fun skyDrawable(s: WidgetSnapshot?): Int {
-    val c = s?.forecast?.current ?: return R.drawable.widget_sky_clear_day
-    val today = Instant.ofEpochSecond(s.nowEpoch).atZone(s.zone).toLocalDate().toString()
-    val day = s.forecast.daily.firstOrNull { it.date == today }
-    return when (Sky.pick(c.weatherCode, c.temperature, s.nowEpoch, day?.sunrise, day?.sunset, c.isDay)) {
-        Sky.CLEAR_DAY -> R.drawable.widget_sky_clear_day
-        Sky.HOT_DAY -> R.drawable.widget_sky_hot_day
-        Sky.PARTLY_DAY -> R.drawable.widget_sky_partly_day
-        Sky.OVERCAST_DAY -> R.drawable.widget_sky_overcast_day
-        Sky.GOLDEN -> R.drawable.widget_sky_golden
-        Sky.CLEAR_NIGHT -> R.drawable.widget_sky_clear_night
-        Sky.CLOUDY_NIGHT -> R.drawable.widget_sky_cloudy_night
-        Sky.FOG -> R.drawable.widget_sky_fog
-        Sky.RAIN -> R.drawable.widget_sky_rain
-        Sky.RAIN_NIGHT -> R.drawable.widget_sky_rain_night
-        Sky.SNOW -> R.drawable.widget_sky_snow
-        Sky.STORM -> R.drawable.widget_sky_storm
-    }
-}
+private fun skyDrawable(s: WidgetSnapshot?): Int =
+    if (s == null) R.drawable.widget_sky_clear_day else app.weathertrack.ui.skyNow(s.forecast, s.nowEpoch, s.zone).drawable()
 
 /** A faint lead-in followed by a live clock (a TextClock, so it keeps time between updates). */
 @Composable

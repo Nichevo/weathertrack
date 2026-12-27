@@ -61,7 +61,7 @@ fun DayChart(f: Forecast, walks: List<WalkWindow>, zone: ZoneId) {
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Next 24 hours", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            CardTitle("Next 24 hours")
             val temps = hours.flatMap { listOfNotNull(it.temperature, it.apparentTemperature) }
             val lo = floor((temps.minOrNull() ?: 0.0) / 5) * 5 - 1
             val hi = ceil((temps.maxOrNull() ?: 20.0) / 5) * 5 + 1

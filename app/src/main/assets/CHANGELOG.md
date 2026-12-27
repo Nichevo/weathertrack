@@ -2,6 +2,16 @@
 
 Each release adds a section at the top. The app shows the one matching the installed version.
 
+## 1.16 · New look, explainers and a comfort map
+- Today opens with the sky as it is now, using the same pictures as the 4x2 widget, with the temperature, the day's low and high, and when rain is likely. A slim bar with the place and temperature stays at the top as you scroll; tap it to go back up.
+- Every section of Today now folds down to one line with its key fact, such as "Evening walk, today: good, best from 5:00 PM". Tap to open, tap its title to fold. The app remembers which ones you leave open. Next 24 hours, What to take and How is it right now? start open.
+- Tap a value with a dotted line (feels like, wind, dew point, humidity, UV, pressure), or the rain line, for an explainer: what it means, where it sits on its scale, and what it means for your next walk, the pup, your skin type or your umbrella.
+- Feels like, dew point and humidity also show how today compares with the same time of year in your stored history.
+- See the full scale lists every step for eight measures, with now marked.
+- New Comfort map: temperature across, dew point up, with the last and next 24 hours as a trail. Your Chilly and Too warm taps are drawn on it and set your comfort zone once there are 3 of either from the last year; until then it's a standard zone. The red area is too hot for the pup, using the limit in Settings.
+- Air pressure is now downloaded with each forecast and kept in the stored raw downloads.
+- White cards on a pale blue page, or navy in dark mode, across the whole app.
+
 ## 1.15 · Windows app that updates itself
 - The web page can now be installed as a Windows app, with its own window and Start menu entry. Sign in to Dropbox once with a code; no web address or redirect setup is needed.
 - Its Settings page shows which version runs and what is new. Update and restart fetches the new version, checks it is the published file, installs it and opens the app again, still signed in. Nothing is installed without a click.
