@@ -67,6 +67,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.weathertrack.WeatherApp
+import app.weathertrack.core.util.runCatchingCancellable
 import app.weathertrack.core.sources.DayScore
 import app.weathertrack.core.sources.Lead
 import app.weathertrack.core.sources.PastHour
@@ -105,6 +106,7 @@ class SourcesViewModel(
     private val places: PlaceRepository,
     private val weather: WeatherRepository,
     private val check: ForecastCheckRepository,
+    private val pc: app.weathertrack.pc.PcSync,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SourcesState())
     val state: StateFlow<SourcesState> = _state
@@ -132,8 +134,12 @@ class SourcesViewModel(
                 runCatching { sources.refresh(place, weather.issuedForecast(place), if (force) "manual" else "sources", force) }
                 val from = System.currentTimeMillis() / 1000 - 60 * 86400L
                 val obs = runCatching { check.observed(place.id, from) }.getOrDefault(emptyList())
-                val view = runCatching { sources.view(place.id, Format.zone(place.timezone), obs, check.reports(place.id, from)) }.getOrNull()
-                if (mine == loads) _state.update { it.copy(view = view) }
+                suspend fun show() {
+                    val view = runCatching { sources.view(place.id, Format.zone(place.timezone), obs, check.reports(place.id, from)) }.getOrNull()
+                    if (mine == loads) _state.update { it.copy(view = view) }
+                }
+                show()
+                if ((runCatchingCancellable { pc.bring(place) }.getOrNull() ?: 0) > 0) show()
                 val weekFrom = System.currentTimeMillis() / 1000 - 8 * 86400L
                 val settled = runCatching {
                     withContext(Dispatchers.Default) { sources.settled(place.id, obs.filter { it.time >= weekFrom }) }
@@ -149,7 +155,7 @@ class SourcesViewModel(
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val c = (this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as WeatherApp).container
-                SourcesViewModel(c.sources, c.places, c.weather, c.forecastCheck)
+                SourcesViewModel(c.sources, c.places, c.weather, c.forecastCheck, c.pc)
             }
         }
     }

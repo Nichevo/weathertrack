@@ -8,7 +8,7 @@ import { temporaryLink } from '../dropbox.js';
 import { beforeUpdate } from '../desktop.js';
 
 const ABOUT = {
-  forecast_hour: 'Every hourly forecast value as issued, one row per forecast pull and hour',
+  forecast_hour: 'Every hourly forecast value as issued, one row per forecast pull and hour (pull_id below zero: recorded by the PC)',
   forecast_day: 'Every daily forecast as issued',
   source_hour: 'Every forecast source, hour by hour as issued (time is the end of the hour)',
   observed_hour: 'What happened each hour (Open-Meteo best estimate)',
@@ -38,7 +38,7 @@ export async function render(el, { now, manifest, place: p }) {
   const from = isoDay(new Date(Date.now() - 7 * 86400e3));
   el.innerHTML = `
     <h1>Data</h1>
-    <p class="muted small">Everything the phone stores, as sent ${manifest.generatedAt ? `at ${new Date(manifest.generatedAt).toLocaleString()}` : ''}${manifest.complete === false ? ' (the first sync is still sending files)' : ''}.
+    <p class="muted small">Everything the phone stores, as sent ${manifest.generatedAt ? `at ${new Date(manifest.generatedAt).toLocaleString()}` : ''}${manifest.complete === false ? ' (the first sync is still sending files)' : ''}${manifest.pcAt ? `, and the PC's own record of your other places, sent at ${new Date(manifest.pcAt).toLocaleString()}` : ''}.
       Times are epoch seconds; <code>to_timestamp(valid_time)</code> turns one into a UTC time, and <code>to_timestamp(valid_time) AT TIME ZONE '${esc(zone)}'</code> gives local time (that loads DuckDB's time zone add-on the first time). Big tables load by date range; files you've loaded before come from this browser.</p>
     <div class="grid">
       <div class="card span-5">

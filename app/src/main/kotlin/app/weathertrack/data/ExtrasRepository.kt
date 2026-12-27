@@ -51,16 +51,16 @@ class ExtrasRepository(private val http: HttpFetcher, private val rawDao: RawPul
         return Linz.series(port, events, now - 6 * 3600, now + 7 * 86400)
     }
 
-    suspend fun spread(place: PlaceEntity, trigger: String = "app"): List<DaySpread> {
-        val body = cachedOrFetch(place, ENDPOINT_SPREAD, SPREAD_MAX_AGE_MS, trigger, fallbackUrl = {
+    suspend fun spread(place: PlaceEntity, trigger: String = "app", maxAgeMs: Long? = null): List<DaySpread> {
+        val body = cachedOrFetch(place, ENDPOINT_SPREAD, maxAgeMs ?: SPREAD_MAX_AGE_MS, trigger, fallbackUrl = {
             OpenMeteoUrls.modelSpread(place.latitude, place.longitude, OpenMeteoUrls.SPREAD_MODELS_SAFE)
         }) { OpenMeteoUrls.modelSpread(place.latitude, place.longitude) } ?: return emptyList()
         return runCatching { Spread.of(OpenMeteoParser.parseModelSpread(body, OpenMeteoUrls.SPREAD_MODELS)) }.getOrDefault(emptyList())
     }
 
     /** Daily rain, rain chance and drying (ET₀) for the last 30 days and the next week, for the garden. */
-    suspend fun garden(place: PlaceEntity, trigger: String = "app"): List<app.weathertrack.core.outdoor.GardenDay> {
-        val body = cachedOrFetch(place, ENDPOINT_GARDEN, GARDEN_MAX_AGE_MS, trigger) {
+    suspend fun garden(place: PlaceEntity, trigger: String = "app", maxAgeMs: Long? = null): List<app.weathertrack.core.outdoor.GardenDay> {
+        val body = cachedOrFetch(place, ENDPOINT_GARDEN, maxAgeMs ?: GARDEN_MAX_AGE_MS, trigger) {
             OpenMeteoUrls.gardenDaily(place.latitude, place.longitude)
         } ?: return emptyList()
         return runCatching { OpenMeteoParser.parseGardenDaily(body) }.getOrDefault(emptyList())

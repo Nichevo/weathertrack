@@ -163,10 +163,13 @@ async function reach(request) {
 
 export class NotFound extends Error {}
 
-/** Downloads a file from the app folder (path relative to /web) as an ArrayBuffer. */
+/** What another part of the Windows app needs to use the same sign-in, or null when signed out. */
+export const credentials = () => (signedIn() ? { key: appKey(), refresh: localStorage.getItem(REFRESH) } : null);
+
+/** Downloads a file from the app folder (path relative to /web, or from the top with a leading /) as an ArrayBuffer. */
 export async function download(path) {
   for (let attempt = 0; ; attempt++) {
-    const headers = { Authorization: 'Bearer ' + (await token()), 'Dropbox-API-Arg': JSON.stringify({ path: `${ROOT}/${path}` }) };
+    const headers = { Authorization: 'Bearer ' + (await token()), 'Dropbox-API-Arg': JSON.stringify({ path: path.startsWith('/') ? path : `${ROOT}/${path}` }) };
     const r = await reach(() => fetch('https://content.dropboxapi.com/2/files/download', { method: 'POST', headers }));
     if (r.ok) return reach(() => r.arrayBuffer());
     if (r.status === 409) throw new NotFound(path);

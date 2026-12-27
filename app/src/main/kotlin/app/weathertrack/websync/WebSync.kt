@@ -169,7 +169,13 @@ class WebSync(
      * [timeCol] is epoch seconds. [appendOnly] tables only gain rows for recent times (rows are keyed by
      * when they were issued), so after a full pass only the parts since the last complete sync are re-checked.
      */
-    private data class TableSpec(val name: String, val timeCol: String?, val grain: Grain, val appendOnly: Boolean = false)
+    private data class TableSpec(
+        val name: String, val timeCol: String?, val grain: Grain, val appendOnly: Boolean = false,
+        /** Rows brought in from the PC have an id below zero. They are in Dropbox already, under /pc, so they aren't sent back. */
+        val idCol: String? = null,
+    ) {
+        val own: String get() = if (idCol == null) "1" else "$idCol >= 0"
+    }
 
     private data class Candidate(val key: String, val rows: Long, val fp: String)
 
@@ -188,7 +194,7 @@ class WebSync(
         }
         val lastComplete = prefs.getLong(LAST_COMPLETE, 0L)
         val recheckOnly = spec.appendOnly && parts.isNotEmpty() && lastComplete > 0 && prefs.getBoolean(FULL_SCAN_DONE + spec.name, false)
-        val where = if (recheckOnly) " WHERE ${spec.timeCol} >= ?" else ""
+        val where = " WHERE ${spec.own}" + if (recheckOnly) " AND ${spec.timeCol} >= ?" else ""
         val args: Array<Any?> =
             if (recheckOnly) arrayOf(SyncWindow.recheckFrom(lastComplete / 1000, byMonth = spec.grain == Grain.MONTH)) else emptyArray()
         val out = mutableListOf<Candidate>()
@@ -212,7 +218,7 @@ class WebSync(
         val end = if (spec.grain == Grain.DAY) start.plusDays(1) else start.plusMonths(1)
         val s = start.atStartOfDay().toEpochSecond(ZoneOffset.UTC)
         val e = end.atStartOfDay().toEpochSecond(ZoneOffset.UTC)
-        return "SELECT * FROM ${spec.name} WHERE ${spec.timeCol} >= ? AND ${spec.timeCol} < ?" to arrayOf(s, e)
+        return "SELECT * FROM ${spec.name} WHERE ${spec.own} AND ${spec.timeCol} >= ? AND ${spec.timeCol} < ?" to arrayOf(s, e)
     }
 
     /** Column names and SQLite types, so the browser reads every month with the same types. */
@@ -356,9 +362,9 @@ class WebSync(
 
         private val TABLES = listOf(
             TableSpec("place", null, Grain.ALL),
-            TableSpec("forecast_hour", "issued_at", Grain.DAY, appendOnly = true),
+            TableSpec("forecast_hour", "issued_at", Grain.DAY, appendOnly = true, idCol = "pull_id"),
             TableSpec("forecast_day", "issued_at", Grain.MONTH, appendOnly = true),
-            TableSpec("source_hour", "issued_at", Grain.DAY, appendOnly = true),
+            TableSpec("source_hour", "issued_at", Grain.DAY, appendOnly = true, idCol = "id"),
             TableSpec("observed_hour", "valid_time", Grain.MONTH),
             TableSpec("previous_run_hour", "valid_time", Grain.MONTH),
             TableSpec("observed_day", null, Grain.ALL),

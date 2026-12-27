@@ -56,6 +56,9 @@ interface RawPullDao {
     @Query("SELECT endpoint, http_status AS status, fetched_at AS fetchedAt FROM raw_pull WHERE http_status != 200 ORDER BY fetched_at DESC LIMIT :limit")
     suspend fun recentFailures(limit: Int): List<FailedPull>
 
+    @Query("SELECT MAX(fetched_at) FROM raw_pull WHERE place_id = :placeId AND source = :source AND endpoint = :endpoint AND http_status = 200")
+    suspend fun lastFetchedAt(placeId: Long, source: String, endpoint: String): Long?
+
     @Query("SELECT MAX(fetched_at) FROM raw_pull WHERE endpoint = :endpoint AND http_status = 200")
     suspend fun lastSuccess(endpoint: String): Long?
 
@@ -259,6 +262,10 @@ interface SourceDayDao {
 interface SourceHourDao {
     @Insert
     suspend fun insertAll(rows: List<SourceHourEntity>)
+
+    /** For rows that bring their own id (the PC's): one already here is left as it is. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertNew(rows: List<SourceHourEntity>)
 
     @Query("SELECT * FROM source_hour WHERE place_id = :placeId AND time >= :from AND time <= :to ORDER BY time")
     suspend fun between(placeId: Long, from: Long, to: Long): List<SourceHourEntity>

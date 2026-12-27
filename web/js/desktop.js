@@ -86,6 +86,19 @@ export const updateAndRestart = () => during('fetch', async () => {
   await new Promise((ok) => setTimeout(ok, 30_000)); // the app closes during this
 });
 
+// ---- Recording other places on this PC (desktop/recorder) ----
+
+let shared; // the sign-in the app has now
+/** Gives the app this page's Dropbox sign-in, or null when signed out. It keeps it only while it runs. */
+export function shareSignIn(c) {
+  const next = JSON.stringify(c);
+  if (!inApp || next === shared) return;
+  shared = next;
+  invoke('record_sign_in', { key: c?.key ?? null, refresh: c?.refresh ?? null }).catch((e) => { shared = undefined; console.warn('Recording', e); });
+}
+export const recordView = () => invoke('record_view');
+export const setRecording = (on) => invoke('record_set', { on });
+
 function toast(text) {
   const el = document.createElement('div');
   el.className = 'toast';

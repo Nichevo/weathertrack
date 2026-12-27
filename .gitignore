@@ -24,3 +24,6 @@ exports/
 # Windows app
 desktop/target/
 desktop/app/gen/
+
+# Expected rows for the recorder tests
+!desktop/recorder/tests/data/*.csv

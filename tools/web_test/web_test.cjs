@@ -50,19 +50,24 @@ const files = {
   'summary/rain_reliability.csv.gz': gz([['place_id', 'lead', 'chance_bucket', 'hours', 'wet_hours', 'mean_chance'], [1, '1-6 h', 10, 123, 12, 14.5], [1, '1-6 h', 60, 40, 22, 64]]),
   'summary/hourly_error_by_lead.csv.gz': gz([['place_id', 'month', 'lead_max_h', 'hours', 'temp_mae', 'temp_bias', 'wind_mae', 'cloud_mae', 'rain_right', 'rain_brier'], [1, '2026-10', 6, 700, 1.1, 0, 3, 20, 0.9, 0.1], [1, '2026-11', 6, 700, 1.2, 0, 3, 20, 0.9, 0.1]]),
 };
+// What the Windows app recorded for another place: its own folder, one file per place and day.
+const pcFile = '/pc/data/forecast_hour/2/d.csv.gz';
+files[pcFile] = gz([['pull_id', 'place_id', 'issued_at', 'valid_time', 'temperature'], [-5, 2, hour0, hour0 + H, 11], [-5, 2, hour0, hour0 + 2 * H, 12]]);
+const pcManifest = () => ({ version: 1, generatedAt: Date.now(), tables: { forecast_hour: { grain: 'day', columns: [], parts: {
+  [`${iso(0)}_2`]: { path: pcFile, rows: 2, fp: 'pc1', bytes: files[pcFile].length }, [`${iso(-40)}_2`]: { path: '/pc/gone', rows: 9, fp: 'pc0', bytes: 1 } } } } });
 const col = (n, t) => ({ name: n, type: t });
 const part = (p) => ({ path: p, rows: 2, fp: p, bytes: files[p].length, at: Date.now() });
 const manifest = () => ({
   version: 1, generatedAt: Date.now(), complete: true,
   tables: {
     observed_day: { grain: 'all', columns: [col('place_id', 'INTEGER'), col('date', 'TEXT'), col('temperature_max', 'REAL'), col('temperature_min', 'REAL'), col('precipitation_sum', 'REAL')], parts: { all: part('data/observed_day/all.csv.gz') } },
-    forecast_hour: { grain: 'day', columns: [col('place_id', 'INTEGER'), col('issued_at', 'INTEGER'), col('valid_time', 'INTEGER'), col('temperature', 'REAL')], parts: { [iso(-1)]: part('data/forecast_hour/d1.csv.gz'), [iso(0)]: part('data/forecast_hour/d2.csv.gz') } },
+    forecast_hour: { grain: 'day', columns: [col('pull_id', 'INTEGER'), col('place_id', 'INTEGER'), col('issued_at', 'INTEGER'), col('valid_time', 'INTEGER'), col('temperature', 'REAL')], parts: { [iso(-1)]: part('data/forecast_hour/d1.csv.gz'), [iso(0)]: part('data/forecast_hour/d2.csv.gz') } },
   },
   summaries: Object.fromEntries(['forecast_day_by_lead', 'rain_reliability', 'hourly_error_by_lead'].map((n) => [n, part(`summary/${n}.csv.gz`)])),
 });
 
 // ---- The pretend Dropbox ----
-const box = { mode: 'ok', refreshes: 0, revoked: 0, codes: [], osmReferers: [] };
+const box = { mode: 'ok', refreshes: 0, revoked: 0, codes: [], pc: false, osmReferers: [] };
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
 const json = (route, status, body) => route.fulfill({ status, headers: CORS, contentType: 'application/json', body: JSON.stringify(body) });
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -94,6 +99,7 @@ async function mock(context) {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
     const p = JSON.parse(route.request().headers()['dropbox-api-arg']).path.replace('/web/', '');
     if (p === 'now.json') return json(route, 200, phone.now());
+    if (p === '/pc/manifest.json') return box.pc ? json(route, 200, pcManifest()) : json(route, 409, { error_summary: 'path/not_found/' });
     if (p === 'manifest.json') return json(route, 200, manifest());
     if (files[p]) return route.fulfill({ status: 200, headers: CORS, contentType: 'application/octet-stream', body: files[p] });
     return json(route, 409, { error_summary: 'path/not_found/' });
@@ -202,6 +208,16 @@ const hasSignIn = (page) => page.evaluate(() => !!localStorage.getItem('wt.refre
     await page.locator('#result td', { hasText: '3' }).first().waitFor();
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#csv')]);
     assert.match(fs.readFileSync(await dl.path(), 'utf8'), /n\s+3/);
+  });
+
+  await check("reads the PC's record along with the phone's", async () => {
+    box.pc = true;
+    await page.reload();
+    await page.click('#load');
+    await page.locator('#loadProg', { hasText: 'Loaded' }).waitFor();
+    const r = await page.evaluate(async () => (await import('./js/db.js')).q('SELECT place_id, COUNT(*) AS n, MIN(pull_id) AS pull FROM forecast_hour GROUP BY 1 ORDER BY 1'));
+    assert.deepEqual(r, [{ place_id: 1, n: 3, pull: null }, { place_id: 2, n: 2, pull: -5 }]);
+    assert.match(await page.locator('#topRight').textContent(), /PC just now/);
   });
 
   await check('signing out revokes the sign-in, clears this browser and tells other tabs', async () => {

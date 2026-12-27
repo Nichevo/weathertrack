@@ -69,7 +69,9 @@ export async function partsOf(table, from, to) {
   if (!t) return { meta: null, parts: [] };
   let parts = Object.entries(t.parts || {});
   if (t.grain !== 'all') {
-    parts = parts.filter(([k]) => (!from || k >= from.slice(0, k.length)) && (!to || k <= to.slice(0, k.length)));
+    // "2026-12", "2026-12-28", or from the PC "2026-12-28_<place>".
+    const when = (k) => k.split('_')[0];
+    parts = parts.filter(([k]) => (!from || when(k) >= from.slice(0, when(k).length)) && (!to || when(k) <= to.slice(0, when(k).length)));
   }
   return { meta: t, parts };
 }

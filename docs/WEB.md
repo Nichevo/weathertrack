@@ -15,6 +15,8 @@ There is no server of ours: the host only serves the page's code, and the data g
      hourly misses by month and lead). The SQL is in `WebSync.kt`.
    - `manifest.json`: every file with its rows, fingerprint and the column types.
    - `latest.db.gz`: the whole SQLite database, daily.
+   If the Windows app records your other places, its files are next to these under `pc/` (see [WINDOWS.md](WINDOWS.md)), and
+   the page adds them to the same tables.
 2. **Cloudflare Pages** serves `web/` from this repo and redeploys on every merge to `main`.
 3. **The browser** signs in to the same Dropbox app (OAuth PKCE, app folder only), downloads the files, keeps them in
    IndexedDB, and works everything out locally. Charts use Observable Plot; History, Forecast check, Sources,
