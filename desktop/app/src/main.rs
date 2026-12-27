@@ -159,6 +159,18 @@ fn add_tray(app: &tauri::App, on: bool) -> tauri::Result<()> {
     tray.build(app)?.set_visible(on)
 }
 
+/// Recording ended by itself because another PC took over. Nothing is left to do in the background, so
+/// an app without a window closes. Settings says why the next time it is opened.
+fn stopped(app: &AppHandle) {
+    if let Err(e) = start_with_windows(false) {
+        eprintln!("{e}");
+    }
+    show_tray(app, false);
+    if app.get_webview_window("main").is_some_and(|w| !w.is_visible().unwrap_or(true)) {
+        app.exit(0);
+    }
+}
+
 fn stand_in() -> Option<Source> {
     Source::stand_in(&std::env::var("WEATHERTRACK_UPDATE_SERVER").ok()?)
 }
@@ -238,11 +250,15 @@ fn main() {
                 .build()?;
 
             // None of these ever holds up the window.
+            let app = app.handle().clone();
             std::thread::spawn(move || loop {
                 // Often enough to notice soon after the PC wakes up.
                 std::thread::sleep(Duration::from_secs(5));
                 if recorder.due(now_s()) {
                     recorder.run(now_s());
+                    if !recorder.is_on() {
+                        stopped(&app);
+                    }
                 }
             });
             let u = updater.clone();

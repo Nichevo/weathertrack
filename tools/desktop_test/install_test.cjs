@@ -86,7 +86,13 @@ const records = http.createServer((req, res) => {
   });
 });
 const pcStatus = () => JSON.parse(world['/pc/status.json'] || '{}');
-const windowShown = () => ps('(Get-Process weathertrack).MainWindowHandle') !== '0';
+// The app's own window, by its title. The process also has helper windows that count as visible but show nothing.
+const windowShown = () => ps(`Add-Type -Namespace W -Name U -MemberDefinition '
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(IntPtr c, string title);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);'
+  $w = [W.U]::FindWindowW([IntPtr]::Zero, 'WeatherTrack')
+  if ($w -eq [IntPtr]::Zero) { throw 'no window' }
+  [W.U]::IsWindowVisible($w)`) === 'True';
 const startsWithWindows = () => ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').WeatherTrack");
 
 /** Lets this test look inside the window. A policy, because WebView2 can ignore the environment variable for it. */
@@ -273,8 +279,9 @@ async function update(page) {
 
   await check('closing the window leaves it recording, and opening it again shows the window', async () => {
     const before = pids();
+    assert.equal(windowShown(), true);
     execFileSync('taskkill', ['/IM', 'weathertrack.exe'], { stdio: 'ignore' }); // asks the window to close
-    await until('the window is hidden', () => !windowShown(), 20_000);
+    await until('the window is hidden', () => windowShown() === false, 20_000);
     assert.deepEqual(pids(), before);
     spawn(EXE, [], { detached: true, stdio: 'ignore' }).unref();
     await until('the window is back', () => windowShown() && pids().length === 1);
@@ -292,6 +299,8 @@ async function update(page) {
   });
 
   await check('turned off, it tells the phone, no longer starts with Windows, and closes', async () => {
+    spawn(EXE, [], { detached: true, stdio: 'ignore' }).unref(); // as someone would, to get to Settings
+    await until('the window is there', windowShown);
     await page.goto('http://tauri.localhost/#settings');
     await page.click('#recordOn');
     await until('the phone is told', () => pcStatus().active === false);

@@ -32,7 +32,7 @@ Sync to web on the phone.
   `data/<table>/<place>/<UTC day>.csv.gz`, `manifest.json` and `status.json`. Only this app writes there and only the phone
   writes `/web`, so they never overwrite each other. Files stay on the PC for 3 days after they are sent.
 - Row ids are below zero and always the same for the same row; the phone's are above it. So adding a file twice changes nothing.
-- One PC records at a time. Turning it on somewhere else takes over that record, and the first one turns itself off.
+- One PC records at a time. Turning it on somewhere else takes over that record, and the first one turns itself off and no longer starts with Windows.
 - Off or asleep, nothing is recorded: those hours stay empty. It carries on when the PC wakes. It never keeps the PC awake.
 - Raw answers aren't kept, so values that are only in those (such as pressure and dew point) come from the phone's 6-hourly fetches.
 
