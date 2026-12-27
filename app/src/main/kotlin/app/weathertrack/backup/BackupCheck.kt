@@ -14,10 +14,13 @@ object BackupCheck {
     private val TABLES = listOf("raw_pull", "forecast_hour", "observed_day", "observed_hour", "user_report", "feeling_report", "place")
 
     fun verify(context: Context, gz: File): BackupVerdict {
-        val db = File(context.cacheDir, "restore-check.db")
+        // A file of its own, so two checks at once can't overwrite or delete each other's copy.
+        val db = File.createTempFile("restore-check", ".db", context.cacheDir)
         try {
             GZIPInputStream(gz.inputStream().buffered()).use { input -> db.outputStream().use { input.copyTo(it) } }
-            val sql = SQLiteDatabase.openDatabase(db.path, null, SQLiteDatabase.OPEN_READONLY)
+            val sql = SQLiteDatabase.openDatabase(db.path, null, SQLiteDatabase.OPEN_READONLY) {
+                // Android's own handler deletes a damaged file, which would hide what is wrong with it.
+            }
             sql.use { s ->
                 val integrity = s.rawQuery("PRAGMA integrity_check", null).use { c -> if (c.moveToFirst()) c.getString(0) else "?" }
                 val version = s.rawQuery("PRAGMA user_version", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
@@ -38,7 +41,7 @@ object BackupCheck {
             return BackupVerdict(false, 0, emptyMap(), e.message ?: "couldn't open it")
         } finally {
             db.delete()
-            File(db.path + "-journal").delete()
+            listOf("-journal", "-wal", "-shm").forEach { File(db.path + it).delete() }
         }
     }
 }

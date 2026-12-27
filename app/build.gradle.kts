@@ -8,7 +8,7 @@ plugins {
 // Every CI build gets a higher versionCode, so a new APK always installs as an upgrade.
 val ciBuildNumber = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 1
 // The release line. Bump it with each release in app/src/main/assets/CHANGELOG.md ("## 1.0 · ...").
-val releaseLine = "1.16"
+val releaseLine = "1.17"
 
 // Release signing key comes from CI secrets (never committed). See docs/SIGNING.md.
 val keystorePath: String? = System.getenv("WT_KEYSTORE_PATH")
@@ -24,6 +24,7 @@ android {
         targetSdk = 35
         versionCode = ciBuildNumber
         versionName = "$releaseLine.$ciBuildNumber"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -94,4 +95,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }

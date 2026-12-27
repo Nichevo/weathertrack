@@ -2,6 +2,11 @@
 
 Each release adds a section at the top. The app shows the one matching the installed version.
 
+## 1.17 · Dropbox backup fix
+- Dropbox backups no longer fail with "restore-check.db doesn't exist". Two backups running at once, such as the weekly one and a tap on Back up now, shared one temporary file and removed it from under each other. They now take turns, each with its own file. Tap Back up now once after updating.
+- A backup carries on if you leave Settings while it runs, as long as Android keeps the app open.
+- If a copy really is damaged, the message now says what is wrong with it.
+
 ## 1.16 · New look, explainers and a comfort map
 - Today opens with the sky as it is now, using the same pictures as the 4x2 widget, with the temperature, the day's low and high, and when rain is likely. A slim bar with the place and temperature stays at the top as you scroll; tap it to go back up.
 - Every section of Today now folds down to one line with its key fact, such as "Evening walk, today: good, best from 5:00 PM". Tap to open, tap its title to fold. The app remembers which ones you leave open. Next 24 hours, What to take and How is it right now? start open.

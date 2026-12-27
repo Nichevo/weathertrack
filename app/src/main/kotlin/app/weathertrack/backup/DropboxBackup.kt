@@ -5,6 +5,9 @@ import android.util.Base64
 import app.weathertrack.core.util.DropboxAnswers
 import app.weathertrack.export.DataExporter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -57,6 +60,8 @@ class DropboxBackup(
 ) {
     private val prefs = context.getSharedPreferences("dropbox", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
+    /** One backup or restore test at a time: the weekly run and a tap in Settings can overlap. */
+    private val running = Mutex()
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).writeTimeout(120, TimeUnit.SECONDS).build()
 
@@ -124,8 +129,23 @@ class DropboxBackup(
         onSignInEnded()
     }
 
+    /** Runs [block] once any other backup or test is done, and finishes it even if Settings is closed meanwhile. */
+    private suspend fun <T> alone(block: suspend () -> T): T = running.withLock {
+        withContext(Dispatchers.IO + NonCancellable) {
+            clearLeftovers()
+            block()
+        }
+    }
+
+    /** Removes temporary copies left behind when Android closed the app partway through. */
+    private fun clearLeftovers() {
+        val dayAgo = System.currentTimeMillis() - 24 * 3600_000L
+        context.cacheDir.listFiles { f -> f.isFile && f.lastModified() < dayAgo && LEFTOVERS.any { f.name.startsWith(it) } }
+            ?.forEach { it.delete() }
+    }
+
     /** Uploads a gzipped copy of the database and keeps the newest [KEEP] backups. */
-    suspend fun backupNow(): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun backupNow(): Result<String> = alone {
         val result = runCatching {
             val token = accessToken()
             val file = File(context.cacheDir, "backup.db.gz")
@@ -152,7 +172,7 @@ class DropboxBackup(
      * Restore test: downloads the newest backup, opens it as a database and checks it is intact and
      * holds what this phone holds (no fewer rows than a week-old copy could). Nothing on the phone changes.
      */
-    suspend fun testLatest(): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun testLatest(): Result<String> = alone {
         runCatching {
             val token = accessToken()
             val list = rpc("$API/files/list_folder", token, """{"path":""}""")
@@ -281,6 +301,7 @@ class DropboxBackup(
         private const val CONTENT = "https://content.dropboxapi.com/2"
         private const val SINGLE_MAX = 8L * 1024 * 1024
         private const val CHUNK = 8 * 1024 * 1024
+        private val LEFTOVERS = listOf("restore-check", "restore-test", "backup.db", "snapshot")
         const val KEEP = 8
     }
 }
