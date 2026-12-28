@@ -238,6 +238,11 @@ impl Recorder {
             self.record(&client, p, now, &saved.fetched, &mut trouble)?;
         }
         let dbx = dropbox?;
+        // Fetching takes a while, and another PC can be turned on meanwhile. Then its record stands,
+        // and what this one just fetched is left out: the other PC has those hours too.
+        if self.replaced(&dbx)? {
+            return Ok(());
+        }
         self.send(&dbx, now)?;
         trouble.dedup();
         if trouble.is_empty() { Ok(()) } else { Err(trouble.join(" ")) }
@@ -246,15 +251,10 @@ impl Recorder {
     // ---- What is in Dropbox ----
 
     fn prepare(&self, dbx: &Dropbox, now: i64) -> Result<(), String> {
-        let (id, claimed) = { let s = self.lock(); (s.saved.id.clone(), s.saved.claimed) };
-        let owner = owner(dbx)?;
-        if claimed && owner.is_some_and(|o| o != id) {
-            return self.change(|s| {
-                s.on = false;
-                s.claimed = false;
-                s.replaced = true;
-            });
+        if self.replaced(dbx)? {
+            return Ok(());
         }
+        let claimed = self.lock().saved.claimed;
         let places = match dbx.download("/web/now.json") {
             Ok(b) => places(&serde_json::from_slice(&b).unwrap_or_default()),
             Err(Trouble::NotFound) => return Err("The phone hasn't sent its places yet. On the phone, turn on Settings › Sync to web.".into()),
@@ -264,6 +264,20 @@ impl Recorder {
             self.claim(dbx, now)?;
         }
         self.change(|s| s.places = places)
+    }
+
+    /// Whether another PC has taken over the record this one was keeping. If so, this one turns itself off.
+    fn replaced(&self, dbx: &Dropbox) -> Result<bool, String> {
+        let (id, claimed) = { let s = self.lock(); (s.saved.id.clone(), s.saved.claimed) };
+        if !claimed || owner(dbx)?.is_none_or(|o| o == id) {
+            return Ok(false);
+        }
+        self.change(|s| {
+            s.on = false;
+            s.claimed = false;
+            s.replaced = true;
+        })?;
+        Ok(true)
     }
 
     /// Takes over the record in Dropbox, whichever PC made it, and carries on today's files.
@@ -324,7 +338,8 @@ impl Recorder {
                     let gz = gzip(&csv).map_err(disk)?;
                     let path = format!("{ROOT}/data/{}/{place}/{day}.csv.gz", t.name);
                     dbx.upload(&path, &gz)?;
-                    let rows = csv.iter().filter(|b| **b == b'\n').count() as u64 - 1;
+                    // Every line but the header. A file emptied by something else has none.
+                    let rows = (csv.iter().filter(|b| **b == b'\n').count() as u64).saturating_sub(1);
                     let part = Part { path, place, lat, lon, rows, fp, bytes: gz.len() as u64, at: now * 1000 };
                     self.change(|s| s.parts.entry(t.name.into()).or_default().insert(key, part))?;
                 }

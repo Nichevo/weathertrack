@@ -273,12 +273,17 @@ object Explain {
                 }
             }
             Measure.UV -> {
-                val peak = next.filter { it.uvIndex != null }.maxByOrNull { it.uvIndex!! }
+                // The next unbroken stretch of UV 3 or more. Late in the day the next 24 hours hold the end of
+                // today's and most of tomorrow's, which are two different things to plan for.
+                val high = next.filter { (it.uvIndex ?: 0.0) >= 3 }
+                val stretch = high.filterIndexed { i, h -> h.time == high.first().time + i * 3600L }
+                val peak = stretch.maxByOrNull { it.uvIndex!! }
                 val burn = peak?.uvIndex?.let { UvBurn.minutes(it, you.skinType) }
-                if (peak != null && burn != null && peak.uvIndex!! >= 3) {
-                    out += ForYou("Your skin", "At the peak (UV ${peak.uvIndex.roundToInt()} around ${clock(peak.time)}) your skin type burns in about $burn minutes without sunblock.")
-                    next.filter { (it.uvIndex ?: 0.0) >= 3 }.let { h -> out += ForYou("Cover up", "UV is 3 or more from ${clock(maxOf(h.first().time, now))} to ${clock(h.last().time + 3600)}.") }
-                } else if (peak != null) out += ForYou("Next 24 hours", "It stays below 3, so no sunblock needed.")
+                if (peak != null && burn != null) {
+                    val day = date(stretch.first().time, zone).let { if (it == today) "" else " ${dayWord(it, today)}" }
+                    out += ForYou("Your skin", "At the peak$day (UV ${peak.uvIndex!!.roundToInt()} around ${clock(peak.time)}) your skin type burns in about $burn minutes without sunblock.")
+                    out += ForYou("Cover up", "UV is 3 or more from ${clock(maxOf(stretch.first().time, now))} to ${clock(stretch.last().time + 3600)}$day.")
+                } else if (next.any { it.uvIndex != null }) out += ForYou("Next 24 hours", "It stays below 3, so no sunblock needed.")
             }
             Measure.PRESSURE -> {
                 val first = next.firstOrNull { it.pressure != null }
@@ -301,11 +306,18 @@ object Explain {
 
     /** Whether the coming night cools to the dew point. */
     private fun dew(next: List<HourPoint>, now: Long, zone: ZoneId): ForYou? {
-        val night = next.filter { Instant.ofEpochSecond(it.time).atZone(zone).hour.let { h -> h >= 20 || h <= 7 } }
+        val at = Instant.ofEpochSecond(now).atZone(zone)
+        val early = at.hour < 5
+        // Before 5 am it's about the rest of this night; after that, about the coming one.
+        val night = next.filter {
+            val t = Instant.ofEpochSecond(it.time).atZone(zone)
+            val thisMorning = t.toLocalDate() == at.toLocalDate() && t.hour <= 7
+            if (early) thisMorning else !thisMorning && (t.hour >= 20 || t.hour <= 7)
+        }
         val cool = night.filter { it.temperature != null && Measure.DEW.of(it) != null }.minByOrNull { it.temperature!! } ?: return null
         val gap = cool.temperature!! - Measure.DEW.of(cool)!!
         val low = cool.temperature.roundToInt()
-        val label = if (Instant.ofEpochSecond(now).atZone(zone).hour < 5) "This morning" else "Tonight"
+        val label = if (early) "This morning" else "Tonight"
         return ForYou(label, when {
             gap < 1.5 && cool.temperature <= 1 -> "The low of $low° is at the dew point, so expect frost."
             gap < 1.5 -> "The low of $low° is at the dew point, so expect dew on the grass and maybe mist."
@@ -326,7 +338,8 @@ object Explain {
      */
     fun compare(history: List<Pair<LocalDate, Double>>, date: LocalDate, value: Double, window: Int = 10, minDays: Int = 60, steps: Int = 14): HistoryCompare? {
         val same = history.filter { (d, _) ->
-            if (d.year == date.year && abs(d.toEpochDay() - date.toEpochDay()) <= window) return@filter false
+            // The days around this one aren't history yet, also across New Year.
+            if (abs(d.toEpochDay() - date.toEpochDay()) <= window) return@filter false
             val gap = abs(d.dayOfYear - date.dayOfYear)
             minOf(gap, 365 - gap) <= window
         }

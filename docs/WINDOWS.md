@@ -33,6 +33,7 @@ Sync to web on the phone.
   writes `/web`, so they never overwrite each other. Files stay on the PC for 3 days after they are sent.
 - Row ids are below zero and always the same for the same row; the phone's are above it. So adding a file twice changes nothing.
 - One PC records at a time. Turning it on somewhere else takes over that record, and the first one turns itself off and no longer starts with Windows.
+  The first checks for that at the start of each round and again before it sends, so a round under way can't take the record back.
 - Off or asleep, nothing is recorded: those hours stay empty. It carries on when the PC wakes. It never keeps the PC awake.
 - Raw answers aren't kept, so values that are only in those (such as pressure and dew point) come from the phone's 6-hourly fetches.
 

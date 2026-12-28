@@ -24,6 +24,9 @@ There is no server of ours: the host only serves the page's code, and the data g
 
 No build step: the page is plain HTML, CSS and JavaScript modules.
 
+A page that stays open looks for a newer `now.json` every 5 minutes while it shows, and when its tab or window comes
+back. Today and Places redraw; other pages only update the "Phone: … ago" line, so a query in progress stays put.
+
 ## One-time setup
 
 ### Cloudflare Pages

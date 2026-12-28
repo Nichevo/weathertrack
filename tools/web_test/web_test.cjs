@@ -178,6 +178,33 @@ const hasSignIn = (page) => page.evaluate(() => !!localStorage.getItem('wt.refre
     await page.locator('.hero .temp', { hasText: '23' }).waitFor();
   });
 
+  await check('a page left open keeps itself up to date', async () => {
+    const open = await context.newPage();
+    // Lets the test run the page's own timers without waiting for them.
+    await open.addInitScript(() => {
+      const real = window.setInterval;
+      window.timers = [];
+      window.setInterval = (fn, ms, ...rest) => { window.timers.push([fn, ms]); return real(fn, ms, ...rest); };
+    });
+    const later = (minutes, how) => open.evaluate(([m, h]) => {
+      const real = Date.now;
+      Date.now = () => real() + m * 60_000;
+      if (h === 'focus') window.dispatchEvent(new Event('focus'));
+      else for (const [fn, ms] of window.timers) if (ms >= 30_000) fn();
+    }, [minutes, how]);
+    phone.generatedAt = Date.now();
+    await open.goto(url);
+    await open.locator('h1', { hasText: 'Testville' }).waitFor();
+    // Nothing new from the phone: only the line that says how old it is moves on.
+    await later(20, 'focus');
+    await open.locator('#topRight', { hasText: 'Phone: 20 min ago' }).waitFor();
+    phone.temp = 27;
+    phone.generatedAt = Date.now() + 1;
+    await later(20, 'timer');
+    await open.locator('.hero .temp', { hasText: '27' }).waitFor();
+    await open.close();
+  });
+
   await check('OpenStreetMap is told the site address, and nothing more', async () => {
     assert.ok(box.osmReferers.length > 0, 'no map tiles asked for');
     assert.deepEqual([...new Set(box.osmReferers)], [url]);

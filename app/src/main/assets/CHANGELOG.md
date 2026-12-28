@@ -2,6 +2,13 @@
 
 Each release adds a section at the top. The app shows the one matching the installed version.
 
+## 1.19 · Review fixes
+- The web page and the Windows app keep themselves up to date while they stay open. They look for newer data from the phone every 5 minutes, and when you come back to the window. Before, a page left open kept showing what it loaded, and "Phone: 5 min ago" stood still. Today stays where you had scrolled to when it redraws.
+- UV explainer: late in the day it joined the last of today's sun and tomorrow's into one stretch, such as "from 4:00 PM to 4:00 PM". It now gives the next stretch, and says when that is tomorrow.
+- Dew point explainer: around dawn, "Tonight" described the night just ending. It now describes the coming night, and "This morning" only the rest of this one.
+- "At this place" comparisons no longer count last week as history in early January.
+- Recording on a PC: turning it on at a second PC while the first was in the middle of its hourly round could let the first take the record back, and the second then turned itself off. The second now stays in charge.
+
 ## 1.18 · Your PC can record your other places
 - New in the Windows app, under Settings: Record your other places on this PC. Every hour it saves the forecast for each place except the one selected on your phone, and every source for places with All sources on. It starts with Windows and keeps running by the clock when you close the window.
 - While it does, the phone fetches those places every 6 hours instead of every hour, and leaves their other sources to the PC. Your selected place, widgets and alerts work as before. This starts within about 6 hours of turning it on.

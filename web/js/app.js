@@ -157,17 +157,31 @@ async function signOut() {
 
 let shownAt = 0; // generatedAt of the now.json on screen
 let checkedAt = 0;
+let listAt = 0; // when the lists of data files were last fetched
 
-/** Back on this tab after a while: fetch the phone's latest and redraw if there is something newer. */
-async function onVisible() {
+/**
+ * Keeps a page that stays open up to date: every few minutes while it shows, and when its tab or window
+ * comes back. Fetches the phone's latest and redraws if there is something newer.
+ */
+async function keepCurrent() {
   if (document.visibilityState !== 'visible' || !checkedAt || !dbx.signedIn() || Date.now() - checkedAt < 5 * 60_000) return;
   checkedAt = Date.now();
   try {
     const now = await getNow(true);
-    if (now.generatedAt === shownAt) return;
+    const newer = now.generatedAt !== shownAt;
+    // The lists of data files change less often: the phone's once a day, a recording PC's every hour.
+    const lists = Date.now() - listAt >= 60 * 60_000;
+    if (lists) listAt = Date.now();
+    const manifest = await getManifest(lists).catch(() => null);
+    if (!dbx.signedIn() || document.querySelector('.signin')) return;
     // Only pages made from now.json are redrawn, so a query or chart you're in the middle of stays put.
-    if (['', 'today', 'places'].includes(location.hash.slice(1).split('?')[0])) route();
-    else header(now, await getManifest().catch(() => null));
+    if (newer && ['', 'today', 'places'].includes(location.hash.slice(1).split('?')[0])) {
+      const y = window.scrollY;
+      await route();
+      window.scrollTo(0, y); // stay where the reader was
+    }
+    // Elsewhere, and when nothing is newer, only the "Phone: 20 min ago" line, which would otherwise stand still.
+    else if (nav.hidden === false && location.hash !== '#settings') header(now, manifest);
   } catch (e) {
     if (!dbx.signedIn()) signInPage(e.message);
     else console.warn('Update check failed', e);
@@ -191,6 +205,7 @@ async function route() {
     header(now, manifest);
     shownAt = now.generatedAt;
     checkedAt = Date.now();
+    listAt ||= checkedAt;
     if (!now.places?.length) { main.innerHTML = '<div class="card">No places in the phone\'s data yet.</div>'; return; }
     const page = await PAGES[key]();
     if (seq !== renderSeq) return;
@@ -229,7 +244,10 @@ export function cardError(el, e) {
 }
 
 window.addEventListener('hashchange', route);
-document.addEventListener('visibilitychange', onVisible);
+document.addEventListener('visibilitychange', keepCurrent);
+// A window that was only behind another one, or closed to the icon by the clock, comes back without that event.
+window.addEventListener('focus', keepCurrent);
+setInterval(keepCurrent, 60_000);
 dbx.onSignInChange(() => { refreshAll(); route(); });
 desktop.start();
 (async () => {
