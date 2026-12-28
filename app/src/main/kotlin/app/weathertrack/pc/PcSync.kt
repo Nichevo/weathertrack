@@ -50,8 +50,11 @@ class PcSync(
         db.rawPullDao().lastFetchedAt(place.id, WeatherRepository.SOURCE, WeatherRepository.ENDPOINT_FORECAST), System.currentTimeMillis(),
     )
 
-    /** Reads the PC's note again if the last look is older than [maxAgeMs]. Any trouble leaves the last one in place. */
-    suspend fun look(maxAgeMs: Long = LOOK_EVERY_MS) = withContext(Dispatchers.IO) {
+    /**
+     * Reads the PC's note again if the last look is older than [maxAgeMs]: by default about hourly while a PC
+     * records, so a PC that went to sleep is noticed within a few hours. Any trouble leaves the last one in place.
+     */
+    suspend fun look(maxAgeMs: Long = PcRecord.lookEveryMs(status(), System.currentTimeMillis())) = withContext(Dispatchers.IO) {
         if (!backup.status().connected || System.currentTimeMillis() - prefs.getLong(LOOKED_AT, 0L) in 0 until maxAgeMs) return@withContext
         runCatching {
             val text = fetchText(backup.accessToken(), "$ROOT/status.json")
@@ -159,8 +162,6 @@ class PcSync(
         private const val LOOKED_AT = "looked_at"
         private const val WAITING = "waiting"
         private val TABLES = listOf("source_hour", "forecast_hour")
-        /** The hourly run looks for the PC this often. */
-        private const val LOOK_EVERY_MS = 5 * 3600_000L + 40 * 60_000L
         private const val BRING_EVERY_MS = 50 * 60_000L
         private const val MANIFEST_MS = 10 * 60_000L
         /** Scores look back 60 days. */

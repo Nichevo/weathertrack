@@ -40,8 +40,16 @@ data class PcForecastRow(
  * it, so they never replace each other, and the same row always has the same id.
  */
 object PcRecord {
-    /** Older than this, the phone does everything itself again. */
-    const val TRUST_MS = 24 * 3600_000L
+    /**
+     * Older than this, the phone does everything itself again. The PC records every hour, so this is a PC
+     * that has been asleep or off for a couple of rounds: overnight, say.
+     */
+    const val TRUST_MS = 3 * 3600_000L
+    /** How often the phone reads the PC's note while a PC records: before each hourly run, so [TRUST_MS] can be short. */
+    const val LOOK_EVERY_MS = 50 * 60_000L
+    /** With no PC recording, or none for [GONE_MS], a look now and then is enough to notice one starting. */
+    const val LOOK_RARELY_MS = 5 * 3600_000L + 40 * 60_000L
+    private const val GONE_MS = 7 * 86_400_000L
     /** How often the phone still fetches a place the PC records. Runs come about hourly, so a little less counts. */
     const val OTHERS_EVERY_MS = 6 * 3600_000L
     private const val SLACK_MS = 20 * 60_000L
@@ -69,6 +77,10 @@ object PcRecord {
         // A reinstalled phone numbers its places again, so the number alone isn't enough.
         return now - p.forecastAt < TRUST_MS && distanceKm(p.lat, p.lon, lat, lon) <= SAME_KM
     }
+
+    /** How old the phone's copy of the PC's note may be before it reads it again. */
+    fun lookEveryMs(s: PcStatus?, now: Long): Long =
+        if (s != null && s.active && now - s.lastAt in 0 until GONE_MS) LOOK_EVERY_MS else LOOK_RARELY_MS
 
     /** Whether a covered place, last fetched at [lastAt], is due on the phone. */
     fun due(lastAt: Long?, now: Long): Boolean = lastAt == null || lastAt > now || now - lastAt >= OTHERS_EVERY_MS - SLACK_MS

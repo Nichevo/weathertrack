@@ -37,8 +37,8 @@ Sync to web on the phone.
 - Off or asleep, nothing is recorded: those hours stay empty. It carries on when the PC wakes. It never keeps the PC awake.
 - Raw answers aren't kept, so values that are only in those (such as pressure and dew point) come from the phone's 6-hourly fetches.
 
-The phone (`PcSync.kt`) reads `status.json` about every 6 hours. While a place's forecast there is under a day old, the hourly run
-fetches that place every 6 hours only and leaves its sources to the PC. Older than that, or turned off, and the phone does it all again.
+The phone (`PcSync.kt`) reads `status.json` before each hourly run while a PC records (about every 6 hours otherwise). While a place's forecast there is under 3 hours old, the hourly run
+fetches that place every 6 hours only and leaves its sources to the PC. Older than that (a PC asleep overnight, say), or turned off, and the phone does it all again until the PC records again.
 Opening a place brings in up to 62 days of the PC's record (2 on mobile data); places with "All sources" on are brought in every
 6 hours on Wi-Fi. These rows aren't sent back to `/web`.
 

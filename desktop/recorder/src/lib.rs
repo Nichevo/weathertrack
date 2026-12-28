@@ -188,7 +188,7 @@ impl Recorder {
             // It may have been turned on again meanwhile.
             if let (Some(sign_in), true, false) = (sign_in, saved.claimed, saved.on) {
                 let client = self.hosts.client(&self.version)?;
-                // Best effort: without this the phone takes over by itself within a day.
+                // Best effort: without this the phone takes over by itself within a few hours.
                 if let Ok(dbx) = Dropbox::open(&client, &self.hosts, &sign_in) {
                     if owner(&dbx).is_ok_and(|o| o.as_deref() == Some(&saved.id)) {
                         let _ = dbx.upload(&format!("{ROOT}/status.json"), &status(&saved, now, &self.version));

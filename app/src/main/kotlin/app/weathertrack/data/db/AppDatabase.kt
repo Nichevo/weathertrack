@@ -33,8 +33,8 @@ abstract class AppDatabase : RoomDatabase() {
         /** The schema version: used by @Database above, by the backup check and by the migration tests in CI. */
         const val VERSION = 13
 
-        fun create(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, NAME)
+        fun create(context: Context, name: String = NAME): AppDatabase =
+            Room.databaseBuilder(context, AppDatabase::class.java, name)
                 .addMigrations(*Migrations.ALL)
                 .build()
     }

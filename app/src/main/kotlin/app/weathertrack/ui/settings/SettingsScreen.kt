@@ -29,6 +29,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import app.weathertrack.ui.ConfirmDialog
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -324,5 +325,14 @@ private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit)
 
 @Composable
 private fun TextButtonReset(onReset: () -> Unit) {
-    androidx.compose.material3.TextButton(onClick = onReset) { Text("Reset to defaults") }
+    var asking by remember { mutableStateOf(false) }
+    androidx.compose.material3.TextButton(onClick = { asking = true }) { Text("Reset to defaults") }
+    if (asking) {
+        ConfirmDialog(
+            "Reset all settings?",
+            "Every setting goes back to how it was when the app was installed: units, thresholds, walk times, alerts and the rest. " +
+                "Your places, recorded weather, Dropbox backup, Sync to web and learned comfort points stay as they are.",
+            confirm = "Reset settings", onConfirm = onReset, onDismiss = { asking = false },
+        )
+    }
 }

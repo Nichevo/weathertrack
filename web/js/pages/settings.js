@@ -41,7 +41,7 @@ async function drawRecord(box, isCurrent) {
       ${recordStatus(v)}
       <p class="small muted">Saves the forecasts for every place except the one selected on your phone, so the phone can fetch those only every 6 hours.
         Places with "All sources" on get every source too. Closing the window leaves it running by the clock; nothing is recorded while the PC is off or asleep.
-        If this PC records nothing for a day, the phone goes back to doing it all.</p>`;
+        If this PC records nothing for about 3 hours, the phone goes back to doing it all until this PC records again.</p>`;
     if (box.dataset.html !== html) {
       box.dataset.html = html;
       box.innerHTML = html;

@@ -59,6 +59,18 @@ class WebSync(
         )
     }
 
+    /** When each half last worked (epoch ms, 0 for never), and the last data sync's error if it failed. */
+    data class Worked(val nowAtMs: Long, val dataAtMs: Long, val error: String?)
+
+    fun lastWorked(): Worked {
+        // Starting again (another sign-in, a restore) isn't a failure: the days are counted from then.
+        val reset = prefs.getLong(RESET_AT, 0L)
+        return Worked(
+            maxOf(prefs.getLong(LAST_NOW, 0L), reset), maxOf(prefs.getLong(LAST_DATA, 0L), reset),
+            prefs.getString(LAST_RESULT, null)?.takeIf { it.startsWith("Failed") },
+        )
+    }
+
     /** True on Wi-Fi or another unmetered network. */
     fun unmetered(): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
@@ -300,6 +312,7 @@ class WebSync(
     fun forgetState() {
         stateFile.delete()
         val edit = prefs.edit().remove(LAST_COMPLETE).remove(LAST_DB).remove(LAST_NOW).remove(LAST_RESULT)
+            .putLong(RESET_AT, System.currentTimeMillis())
         TABLES.forEach { edit.remove(FULL_SCAN_DONE + it.name) }
         edit.apply()
     }
@@ -351,6 +364,7 @@ class WebSync(
     companion object {
         const val ROOT = "/web"
         private const val LAST_NOW = "last_now"
+        private const val RESET_AT = "reset_at"
         private const val LAST_DATA = "last_data"
         private const val LAST_DB = "last_db"
         /** When the last sync that got through every table began. */
