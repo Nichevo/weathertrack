@@ -2,7 +2,12 @@
 
 Each release adds a section at the top. The app shows the one matching the installed version.
 
-## 1.19 · Review fixes
+## 1.19 · Restore from a backup, warnings, and explainers on the PC
+- Restore from a backup, in Settings › Backup to Dropbox. Pick a weekly backup or the daily copy that Sync to web sends. It is downloaded and checked first, then the app closes and opens again with the backup in place. If the backup won't open, what you had comes back by itself. What was on the phone is also kept for 7 days, with Undo the restore next to the button. Your settings aren't part of a backup, so they stay as they are.
+- A warning when something has quietly stopped: a card at the top of Today, and one notification, when there has been no backup for 10 days, when Sync to web hasn't worked for 3 days, or when your PC hasn't recorded for 3 days. It goes away when the thing works again, or tap Hide.
+- The web page and the Windows app now have the explainers and the comfort map. Under Right now, choose a value such as feels like, dew point, wind or UV to see what it means, where it sits on its scale, what it means for you and how today compares with other years. The comfort map shows the last and next 24 hours, your zone, your taps and where it gets too hot for the pup. The words and numbers come from the phone, so they match the app.
+- When your PC is asleep or off, the phone now takes its places back after about 3 hours instead of a day, and hands them back when the PC records again. So a PC that sleeps overnight no longer leaves a gap in your other places' hourly record.
+- Removing a place and Reset to defaults now ask first.
 - The web page and the Windows app keep themselves up to date while they stay open. They look for newer data from the phone every 5 minutes, and when you come back to the window. Before, a page left open kept showing what it loaded, and "Phone: 5 min ago" stood still. Today stays where you had scrolled to when it redraws.
 - UV explainer: late in the day it joined the last of today's sun and tomorrow's into one stretch, such as "from 4:00 PM to 4:00 PM". It now gives the next stretch, and says when that is tomorrow.
 - Dew point explainer: around dawn, "Tonight" described the night just ending. It now describes the coming night, and "This morning" only the rest of this one.

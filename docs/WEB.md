@@ -6,7 +6,9 @@ There is no server of ours: the host only serves the page's code, and the data g
 ## How it fits together
 
 1. **Phone** (Settings › Sync to web) writes files into the Dropbox app folder, under `web/`:
-   - `now.json`: what Today shows, for every saved place, after each refresh on Wi-Fi.
+   - `now.json`: what Today shows, for every saved place, after each refresh on Wi-Fi. It also carries the explainers
+     and the comfort map already worked out (`scales` once, `explain` and `comfort` per place, from `TodayExtras.kt`
+     in `core`), so the page shows the app's own words and numbers and holds none of that logic itself.
    - `data/<table>/<part>.csv.gz`: every table. `forecast_hour` and `source_hour` are split by UTC day of issue;
      `forecast_day` by month of issue; `observed_hour` and `previous_run_hour` by month; the rest are whole.
      Sent once a day, only the parts that changed. A part is never replaced by a smaller one, so rows the phone later
@@ -68,4 +70,9 @@ Edit files in `web/`, open a PR, merge. To try it locally, serve `web/` on `http
 address as another Redirect URI in the Dropbox app.
 
 `node tools/web_test/web_test.cjs` drives the page in Chromium against a pretend Dropbox (needs Playwright): signing in
-both ways, staying signed in through errors, signing out, Forecast check and the Data page. It uses no real account.
+both ways, staying signed in through errors, signing out, Today's explainers and comfort map, Forecast check and the
+Data page. It uses no real account. `WEB_TEST_SHOTS=<folder>` also saves pictures of the explainer and the comfort map.
+
+The explainers and comfort map in that test are drawn from `tools/web_test/today_extras.json`, which is the phone's
+real output: `TodayExtrasTest` in `core` writes it when `TODAY_EXTRAS_SAMPLE` names the file. Write it again after
+changing what `TodayExtras.kt` sends.

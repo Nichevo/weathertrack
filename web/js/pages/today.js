@@ -2,6 +2,7 @@
 import { esc, temp, pct, mm, kmh, time, dayTime, dateLabel, today as todayAt, ago, hour } from '../format.js';
 import { draw, base, legend } from '../charts.js';
 import { placePicker } from '../app.js';
+import { explainChips, wireExplain, comfortCard, drawComfort } from '../explain.js';
 
 const LEVEL = { YES: 'yes', MAYBE: 'maybe', NO: 'no' };
 const RATING = { GOOD: ['good', 'Good'], FAIR: ['fair', 'Fair'], POOR: ['poor', 'Poor'] };
@@ -25,6 +26,7 @@ export async function render(el, { now, place: p }) {
   const rain = p.rain || {};
   const alerts = p.alerts || [];
   const day0 = (p.daily || []).find((d) => d.date === todayAt(zone));
+  const chips = explainChips(now, p);
 
   el.innerHTML = `
     <div class="row spread" style="margin-bottom:12px">
@@ -57,6 +59,8 @@ export async function render(el, { now, place: p }) {
         ${alerts.length ? `<div class="small" style="margin-top:6px">${alerts.map((a) => `⚠ ${esc(a.text)}`).join('<br>')}</div>` : ''}
       </div>
 
+      ${chips ? `<div class="card span-12"><h2>Right now</h2>${chips}<p class="small muted" style="margin:8px 0 0">Choose a value to see what it means, what it means for you, and how today compares with other years here.</p></div>` : ''}
+
       <div class="card span-8">
         <h2>Next 48 hours</h2>
         ${legend([{ label: 'Temperature', color: 'var(--series-2)' }, { label: 'Feels like', color: 'var(--series-2)', kind: 'dash' }])}
@@ -66,6 +70,8 @@ export async function render(el, { now, place: p }) {
         ${p.quarter?.some((q) => q.mm > 0) ? `<h3 style="margin-top:10px">Rain nowcast, 15-minute steps</h3><div class="chart" id="quarterChart"></div>` : ''}
       </div>
       <div class="card span-4" id="sure"></div>
+
+      ${comfortCard(p)}
 
       <div class="card span-6"><h2>Walks</h2><div id="walks"></div></div>
       <div class="card span-6"><h2>Garden</h2><div id="garden"></div></div>
@@ -81,6 +87,8 @@ export async function render(el, { now, place: p }) {
     </div>`;
 
   hourCharts(p, zone, nowS);
+  wireExplain(el, now, p);
+  drawComfort(el, p);
   el.querySelector('#sure').innerHTML = sureCard(p, zone);
   el.querySelector('#walks').innerHTML = walksCard(p, zone);
   el.querySelector('#garden').innerHTML = gardenCard(p);

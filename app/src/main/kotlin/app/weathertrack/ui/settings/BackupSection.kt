@@ -220,7 +220,7 @@ private fun RestoreDialog(files: List<BackupFile>, onDismiss: () -> Unit, onRest
                 Text(
                     "Everything recorded on this phone is replaced by what the backup holds. Weather recorded since the backup " +
                         "is lost, apart from what the app can fetch again. Settings and the Dropbox connection stay as they are. " +
-                        "The app closes and opens again.",
+                        "The app closes and opens again; open it yourself if it doesn't come back.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

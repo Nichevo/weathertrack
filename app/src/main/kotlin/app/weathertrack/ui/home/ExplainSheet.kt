@@ -60,8 +60,8 @@ import java.time.ZoneId
 /** Opens a value's explainer from anywhere on Today. */
 val LocalExplain = compositionLocalOf<(Measure) -> Unit> { {} }
 
-/** How today compares with the stored history, for the measures that have one. [what] is e.g. "Today's high of 23°". */
-data class HistoryNote(val what: String, val value: Double, val compare: HistoryCompare)
+/** How today compares with the stored history, for the measures that have one. */
+typealias HistoryNote = app.weathertrack.core.today.HistoryNote
 
 /** What a value means, where it sits on its scale, what it means for you, and how it compares with your history. */
 @OptIn(ExperimentalMaterial3Api::class)

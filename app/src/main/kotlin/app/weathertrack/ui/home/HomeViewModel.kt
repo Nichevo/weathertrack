@@ -283,27 +283,8 @@ class HomeViewModel(
     private fun historyNotes(
         days: List<app.weathertrack.core.climate.ClimateDay>, past: List<app.weathertrack.core.comfort.AirPoint>,
         f: app.weathertrack.core.model.Forecast, zone: java.time.ZoneId,
-    ): Map<app.weathertrack.core.learn.Measure, HistoryNote> {
-        val explain = app.weathertrack.core.learn.Explain
-        val today = java.time.LocalDate.now(zone)
-        val air = (past + f.hourly.mapNotNull { app.weathertrack.core.comfort.AirPoint.of(it) }).associateBy { it.time }.values
-            .filter { java.time.Instant.ofEpochSecond(it.time).atZone(zone).toLocalDate() == today }
-        return buildMap {
-            f.daily.firstOrNull { it.date == today.toString() }?.temperatureMax?.let { high ->
-                explain.compare(days.mapNotNull { d -> d.tempMax?.let { d.date to it } }, today, high)
-                    ?.let { put(app.weathertrack.core.learn.Measure.FEELS, HistoryNote("Today's high of ${Format.temp(high)}", high, it)) }
-            }
-            // An average needs most of the day behind it.
-            if (air.size >= 20) {
-                val dew = air.map { it.dewPoint }.average()
-                explain.compare(days.mapNotNull { d -> d.dewPointMean?.let { d.date to it } }, today, dew)
-                    ?.let { put(app.weathertrack.core.learn.Measure.DEW, HistoryNote("Today's average of ${Format.temp(dew)}", dew, it)) }
-                val rh = air.map { app.weathertrack.core.comfort.Moisture.humidity(it.temperature, it.dewPoint) }.average()
-                explain.compare(days.mapNotNull { d -> d.humidityMean?.let { d.date to it } }, today, rh)
-                    ?.let { put(app.weathertrack.core.learn.Measure.HUMIDITY, HistoryNote("Today's average of ${Format.pct(rh)}", rh, it)) }
-            }
-        }
-    }
+    ): Map<app.weathertrack.core.learn.Measure, HistoryNote> =
+        app.weathertrack.core.today.TodayExtras.historyNotes(days, past, f, zone, java.time.LocalDate.now(zone))
 
     private suspend fun loadTrust(place: PlaceEntity) {
         val cfg = settings.current
