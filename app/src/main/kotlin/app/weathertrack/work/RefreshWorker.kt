@@ -70,6 +70,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         if (container.settings.current.webSync && container.backup.status().connected && container.webSync.unmetered()) {
             runCatching { container.webSync.pushNow({ app.weathertrack.websync.NowSnapshot.build(container) }, minGapMs = 60_000) }
         }
+        runCatching { container.health.tell() }.onFailure { Log.w(TAG, "Health check failed", it) }
         return if (failures > 0 && runAttemptCount < 3) Result.retry() else Result.success()
     }
 

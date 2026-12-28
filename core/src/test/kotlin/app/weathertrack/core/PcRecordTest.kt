@@ -93,10 +93,20 @@ class PcRecordTest {
         assertFalse("not recorded there", PcRecord.covers(status(), 3, -12.0, 170.0, now))
         assertFalse("another place with the same number", PcRecord.covers(status(), 2, -13.0, 170.0, now))
         assertFalse("turned off", PcRecord.covers(status(active = false), 2, -12.0, 170.0, now))
-        assertFalse("off or asleep for a day", PcRecord.covers(status(at = now - PcRecord.TRUST_MS), 2, -12.0, 170.0, now))
+        assertTrue("one round missed", PcRecord.covers(status(at = now - 2 * 3600_000L), 2, -12.0, 170.0, now))
+        assertFalse("off or asleep for three hours", PcRecord.covers(status(at = now - 3 * 3600_000L), 2, -12.0, 170.0, now))
         assertFalse("never had a forecast", PcRecord.covers(status(at = 0), 2, -12.0, 170.0, now))
         assertFalse("no PC", PcRecord.covers(null, 2, -12.0, 170.0, now))
         assertNull(PcRecord.status("<html>"))
+    }
+
+    @Test fun looksForThePcHourlyOnlyWhileOneRecords() {
+        val hour = 3600_000L
+        assertTrue("recording", PcRecord.lookEveryMs(status(), now) < hour)
+        assertTrue("asleep overnight: still hourly, to hand back when it wakes", PcRecord.lookEveryMs(status(at = now - 10 * hour), now) < hour)
+        assertTrue("gone for weeks", PcRecord.lookEveryMs(status(at = now - 8 * 24 * hour), now) > 5 * hour)
+        assertTrue("turned off", PcRecord.lookEveryMs(status(active = false), now) > 5 * hour)
+        assertTrue("no PC", PcRecord.lookEveryMs(null, now) > 5 * hour)
     }
 
     @Test fun coveredPlacesAreFetchedEverySixHours() {

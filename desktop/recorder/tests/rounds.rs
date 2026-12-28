@@ -19,6 +19,8 @@ struct World {
     /// Status to answer with, for a service or "content" (Dropbox files).
     broken: HashMap<&'static str, u16>,
     sign_in_ended: bool,
+    /// Put in place of `/pc/status.json` the next time a weather service is asked: another PC taking over meanwhile.
+    takes_over: Option<Vec<u8>>,
 }
 
 type Shared = Arc<Mutex<World>>;
@@ -42,6 +44,9 @@ fn answer(w: &mut World, path: &str, arg: Option<Value>, body: Vec<u8>) -> (u16,
         }
         "content" => w.files.get(&file.unwrap()).map_or((409, br#"{"error_summary":"path/not_found/"}"#.to_vec()), |b| (200, b.clone())),
         _ => {
+            if let Some(status) = w.takes_over.take() {
+                w.files.insert("/pc/status.json".into(), status);
+            }
             w.asked.push(path.into());
             (200, data(match service {
                 "ensemble" => "ensemble.json",
@@ -245,6 +250,26 @@ fn another_pc_takes_over_and_nothing_is_lost() {
     // Turning the replaced one off must not tell the phone that nobody records.
     b.set_on(false, T0).unwrap();
     assert_eq!(json_file(&w, "/pc/status.json")["active"], true);
+}
+
+#[test]
+fn a_pc_that_takes_over_during_a_round_stays_in_charge() {
+    let (w, hosts) = world();
+    let dir = tempfile::tempdir().unwrap();
+    let a = recorder(dir.path(), &hosts);
+    a.set_on(true, T0).unwrap();
+    a.run(T0);
+    let before = w.lock().unwrap().files.clone();
+    // While this PC fetches the next hour's forecasts, another one is turned on and claims the record.
+    let theirs = json!({ "version": 1, "recorder": "another-pc", "active": true, "places": [] }).to_string().into_bytes();
+    w.lock().unwrap().takes_over = Some(theirs.clone());
+    a.run(T0 + H);
+    assert!(a.view().replaced && !a.is_on());
+    assert_eq!(a.view().trouble, None);
+    let after = w.lock().unwrap().files.clone();
+    assert_eq!(after["/pc/status.json"], theirs, "the other PC's note was overwritten");
+    assert!(before.iter().all(|(path, bytes)| path == "/pc/status.json" || after[path] == *bytes), "wrote after being replaced");
+    assert_eq!(before.len(), after.len());
 }
 
 #[test]

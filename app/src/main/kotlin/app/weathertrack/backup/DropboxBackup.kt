@@ -194,6 +194,46 @@ class DropboxBackup(
 
     fun lastTest(): String? = prefs.getString(LAST_TEST, null)
 
+    /** The backups that can be restored, newest first: the weekly ones, and the daily copy Sync to web sends if there is one. */
+    suspend fun listBackups(): Result<List<BackupFile>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = accessToken()
+            fun file(o: JsonObject, path: String, daily: Boolean): BackupFile? {
+                val name = o.str("name") ?: return null
+                val at = o.str("server_modified")?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
+                return BackupFile(name, path, o.str("size")?.toLongOrNull() ?: 0L, at, daily)
+            }
+            val weekly = (rpc("$API/files/list_folder", token, """{"path":""}""")["entries"] as? JsonArray).orEmpty()
+                .mapNotNull { it as? JsonObject }
+                .filter { o -> o.str("name").orEmpty().let { it.startsWith("weathertrack-") && it.endsWith(".db.gz") } }
+                .mapNotNull { file(it, "/${it.str("name")}", daily = false) }
+            // WebSync's copy. It isn't there unless Sync to web has run.
+            val daily = try {
+                file(rpc("$API/files/get_metadata", token, buildJsonObject { put("path", WEB_COPY) }.toString()), WEB_COPY, daily = true)
+            } catch (e: DropboxError) {
+                if (DropboxAnswers.notFound(e.code, e.body)) null else throw e
+            }
+            (weekly + listOfNotNull(daily)).sortedByDescending { it.modifiedMs }
+        }
+    }
+
+    /**
+     * Downloads [backup], checks it and leaves it ready to replace this phone's database when the app next
+     * starts (see [Restore]). Nothing on the phone has changed when this returns.
+     */
+    suspend fun stageRestore(backup: BackupFile): Result<String> = alone {
+        runCatching {
+            val token = accessToken()
+            val file = File.createTempFile("restore-test", ".db.gz", context.cacheDir)
+            try {
+                download(token, backup.path, file)
+                Restore.stage(context, file, backup.name)
+            } finally {
+                file.delete()
+            }
+        }
+    }
+
     internal fun download(token: String, path: String, to: File) {
         val arg = buildJsonObject { put("path", path) }.toString()
         val req = Request.Builder().url("$CONTENT/files/download").header("Authorization", "Bearer $token")
@@ -303,6 +343,8 @@ class DropboxBackup(
         private const val CHUNK = 8 * 1024 * 1024
         private val LEFTOVERS = listOf("restore-check", "restore-test", "backup.db", "snapshot")
         const val KEEP = 8
+        /** The whole database as Sync to web sends it, about daily (WebSync.ROOT). */
+        private const val WEB_COPY = "/web/latest.db.gz"
     }
 }
 

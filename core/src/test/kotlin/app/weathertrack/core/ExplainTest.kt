@@ -71,10 +71,41 @@ class ExplainTest {
         assertTrue(lines(Measure.WIND).any { it.text.contains("Too windy for an umbrella from 11h") })
         assertTrue(lines(Measure.RAIN).any { it.text.startsWith("3 mm in all, so about 3 litres") })
         assertTrue(lines(Measure.RAIN_CHANCE).any { it.text.startsWith("70% around 9h") })
-        assertTrue(lines(Measure.UV).any { it.label == "Cover up" && it.text == "UV is 3 or more from 9h to 14h." })
+        assertTrue(lines(Measure.UV).any { it.label == "Cover up" && it.text == "UV is 3 or more from 9h to 14h tomorrow." })
         assertTrue(lines(Measure.PRESSURE).any { it.text.startsWith("Falling fast (6 hPa)") })
         assertTrue(lines(Measure.HUMIDITY).size == 2)
         assertTrue(lines(Measure.FEELS, you = You(chilly = 12.0, warm = 25.0)).any { it.text == "You usually feel chilly at about 12° and too warm from about 25°." })
+    }
+
+    @Test fun `the rest of today's sun and tomorrow's are not one stretch`() {
+        // 3 pm with UV 4, an hour more of it today, and tomorrow's from 9 am.
+        val h = hours().mapIndexed { i, p -> p.copy(uvIndex = if (i <= 1) 4.0 else if (i in 18..22) 7.0 else 0.0) }
+        val l = Explain.forYou(Measure.UV, h, emptyList(), You(), start, zone, clock)
+        assertEquals("UV is 3 or more from 15h to 17h.", l.first { it.label == "Cover up" }.text)
+        assertTrue(l.first { it.label == "Your skin" }.text.startsWith("At the peak (UV 4 around 15h)"))
+        assertTrue(lines(Measure.UV).first { it.label == "Your skin" }.text.startsWith("At the peak tomorrow (UV 7 around"))
+    }
+
+    @Test fun `tonight means the coming night`() {
+        // 6 am, coldest right now: the dew line is about the night ahead, not the one just ending.
+        val six = LocalDate.of(2026, 12, 28).atTime(6, 0).atZone(zone).toEpochSecond()
+        val h = (0 until 24).map { i -> HourPoint(six + i * 3600L, if (i == 0) 5.0 else 14.0, 14.0, 0.0, 0.0, 1, 10.0, 20.0, 0.0, 0.0, 20.0, 70.0, true, dewPoint = 5.0) }
+        val l = Explain.forYou(Measure.DEW, h, emptyList(), You(), six, zone, clock).last()
+        assertEquals("Tonight", l.label)
+        assertTrue(l.text, l.text.startsWith("The low of 14°"))
+        // 2 am: about the rest of this night.
+        val two = six - 4 * 3600
+        val early = (0 until 24).map { i -> h[0].copy(time = two + i * 3600L, temperature = if (i == 20) 2.0 else 9.0) }
+        val m = Explain.forYou(Measure.DEW, early, emptyList(), You(), two, zone, clock).last()
+        assertEquals("This morning", m.label)
+        assertTrue(m.text, m.text.startsWith("The low of 9°"))
+    }
+
+    @Test fun `last week is not history, also across New Year`() {
+        // 3 January: the last days of December just gone are left out, like the first days of this January.
+        val history = (2000..2026).flatMap { y -> (0 until 365).map { d -> LocalDate.of(y, 1, 1).plusDays(d.toLong()).let { it to if (y == 2026 && it.monthValue == 12) 99.0 else 10.0 } } }
+        val c = Explain.compare(history, LocalDate.of(2027, 1, 3), 10.0)!!
+        assertEquals(10.0, c.high, 0.0)
     }
 
     @Test fun `compares with the same time of year only`() {

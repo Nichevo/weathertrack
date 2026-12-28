@@ -8,6 +8,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import androidx.glance.appwidget.updateAll
 import app.weathertrack.backup.DropboxBackup
+import app.weathertrack.backup.Restore
+import app.weathertrack.health.Health
 import app.weathertrack.data.UpdateChecker
 import app.weathertrack.data.Diagnostics
 import app.weathertrack.data.StorageMaintenance
@@ -25,7 +27,6 @@ import app.weathertrack.map.TileStore
 import app.weathertrack.data.PlaceRepository
 import app.weathertrack.data.SourceRepository
 import app.weathertrack.data.WeatherRepository
-import app.weathertrack.data.db.AppDatabase
 import app.weathertrack.data.net.ArchiveClient
 import app.weathertrack.data.net.HttpFetcher
 import app.weathertrack.export.DataExporter
@@ -41,7 +42,8 @@ import app.weathertrack.work.AlertScheduler
 
 /** Simple manual dependency container. */
 class AppContainer(app: Application) {
-    val database = AppDatabase.create(app)
+    /** A restore from a backup that is waiting is put in place first (see [Restore]). */
+    val database = Restore.open(app)
     val http = HttpFetcher()
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     /** Redraws home-screen widgets from stored data. Called after each stored forecast. */
@@ -84,11 +86,18 @@ class AppContainer(app: Application) {
     val webSync: WebSync = WebSync(app, database, backup, exporter)
     /** What the Windows app records for the places that aren't selected here. */
     val pc: PcSync = PcSync(app, database, backup, unmetered = { webSync.unmetered() })
+    /** Notices when the backup, Sync to web or the PC's recording has been stopped for days. */
+    val health = Health(app, backup, webSync, pc, settings)
     private fun forgetWebState() {
         webSync.forgetState()
         pc.forget()
     }
     private var webPushJob: kotlinx.coroutines.Job? = null
+
+    init {
+        // A restored database no longer matches what was sent to Dropbox or brought in from the PC.
+        if (Restore.takeForgetWeb(app)) forgetWebState()
+    }
 
     /**
      * Sends now.json for the web page a minute after the last stored forecast (a background refresh

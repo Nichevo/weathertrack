@@ -55,6 +55,7 @@ import app.weathertrack.data.DeviceLocation
 import app.weathertrack.data.PlaceRepository
 import app.weathertrack.data.WeatherRepository
 import app.weathertrack.data.db.PlaceEntity
+import app.weathertrack.ui.ConfirmDialog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -130,6 +131,15 @@ fun PlacesScreen(onBack: (() -> Unit)? = null, vm: PlacesViewModel = viewModel(f
     val results by vm.results.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
+    var removing by remember { mutableStateOf<PlaceEntity?>(null) }
+    removing?.let { p ->
+        ConfirmDialog(
+            "Remove ${p.name}?",
+            "It stops being recorded, and its forecasts, accuracy record and history no longer show in the app. " +
+                "Adding it again later starts its record from nothing.",
+            confirm = "Remove", onConfirm = { vm.delete(p) }, onDismiss = { removing = null },
+        )
+    }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) vm.useDeviceLocation()
@@ -205,7 +215,7 @@ fun PlacesScreen(onBack: (() -> Unit)? = null, vm: PlacesViewModel = viewModel(f
                                 )
                                 Text("All sources", style = MaterialTheme.typography.labelSmall)
                             }
-                            IconButton(onClick = { vm.delete(p) }) { Icon(Icons.Filled.Delete, "Remove ${p.name}") }
+                            IconButton(onClick = { removing = p }) { Icon(Icons.Filled.Delete, "Remove ${p.name}") }
                         }
                     },
                     modifier = Modifier.clickable { vm.select(p.id) }.padding(0.dp),

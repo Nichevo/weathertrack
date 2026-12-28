@@ -98,7 +98,12 @@ fun HomeScreen(
     vm: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onShown() }
+    val health = (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.weathertrack.WeatherApp).container.health
+    var stopped by remember { mutableStateOf(emptyList<app.weathertrack.core.health.HealthProblem>()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        vm.onShown()
+        stopped = runCatching { health.shown() }.getOrDefault(emptyList())
+    }
     val onReport: (app.weathertrack.core.accuracy.RainLevel) -> Unit = vm::report
     val forecast = state.stored?.forecast
     val zone = Format.zone(forecast?.timezone ?: state.place?.timezone)
@@ -144,6 +149,9 @@ fun HomeScreen(
                             Text(err, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer)
                         }
                     }
+                }
+                if (stopped.isNotEmpty()) section("health") {
+                    HealthCard(stopped, onOpenSettings, onHide = { health.hide(it); stopped = stopped.filterNot { p -> p.kind == it } })
                 }
                 if (state.warnings.isNotEmpty()) section("warnings") { WarningsCard(state.warnings, zone) }
 

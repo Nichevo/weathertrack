@@ -50,10 +50,7 @@ private val ChillyBlue = Color(0xFF2F6FE0)
 private val HotRed = Color(0xFFD9482B)
 
 /** The air right now, from the current temperature and this hour's moisture. */
-fun airNow(f: Forecast, now: Long): AirPoint? {
-    val h = f.hourly.firstOrNull { it.time + 3600 > now } ?: return null
-    return AirPoint.of(now, f.current?.temperature ?: h.temperature, Measure.DEW.of(h), h.humidity)
-}
+fun airNow(f: Forecast, now: Long): AirPoint? = app.weathertrack.core.today.TodayExtras.airNow(f, now)
 
 /**
  * The comfort map: temperature across, dew point up. Shows the last and next 24 hours as a trail
@@ -102,11 +99,7 @@ fun ComfortMapCard(
     }
 }
 
-private fun zoneNote(z: ComfortZone): String {
-    val edges = listOfNotNull(if (z.coolLearned) "cool" else null, if (z.warmLearned) "warm" else null, if (z.muggyLearned) "muggy" else null)
-    return if (edges.isEmpty()) "The comfort zone is a standard one for now: it moves to suit you after 3 Chilly or 3 Too warm taps in a year."
-    else "Your taps set the ${edges.joinToString(" and ")} edge${if (edges.size > 1) "s" else ""} of your zone."
-}
+private fun zoneNote(z: ComfortZone): String = app.weathertrack.core.today.TodayExtras.zoneNote(z)
 
 @Composable
 private fun Key(text: String, colour: Color, ring: Boolean) {

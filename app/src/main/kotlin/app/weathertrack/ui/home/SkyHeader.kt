@@ -48,14 +48,7 @@ import java.time.ZoneId
 import kotlin.math.roundToInt
 
 /** The value of [m] right now: the current reading where there is one, otherwise this hour's forecast. */
-fun valueNow(m: Measure, f: Forecast, now: Long): Double? {
-    val hour = f.hourly.firstOrNull { it.time + 3600 > now }
-    return when (m) {
-        Measure.FEELS -> f.current?.apparentTemperature
-        Measure.WIND -> f.current?.windSpeed
-        else -> null
-    } ?: hour?.let { m.of(it) }
-}
+fun valueNow(m: Measure, f: Forecast, now: Long): Double? = app.weathertrack.core.today.TodayExtras.valueNow(m, f, now)
 
 /**
  * The top of Today: the sky as it is now (the same pictures as the 4x2 widget), the temperature, and

@@ -5,6 +5,11 @@ import app.weathertrack.core.accuracy.Feedback
 import app.weathertrack.core.accuracy.RainAdjust
 import app.weathertrack.core.accuracy.RainLevel
 import app.weathertrack.core.alerts.TriggerCalculator
+import app.weathertrack.core.climate.ClimateDay
+import app.weathertrack.core.comfort.AirPoint
+import app.weathertrack.core.comfort.ComfortMap
+import app.weathertrack.core.comfort.ComfortZone
+import app.weathertrack.core.comfort.Feeling
 import app.weathertrack.core.jacket.JacketCalculator
 import app.weathertrack.core.kit.Kit
 import app.weathertrack.core.kit.KitAdvisor
@@ -12,7 +17,11 @@ import app.weathertrack.core.model.WeatherCodes
 import app.weathertrack.core.outdoor.Garden
 import app.weathertrack.core.outdoor.Shelter
 import app.weathertrack.core.pc.PcRecord
+import app.weathertrack.core.learn.Measure
+import app.weathertrack.core.learn.You
 import app.weathertrack.core.sources.Sources
+import app.weathertrack.core.today.HistoryNote
+import app.weathertrack.core.today.TodayExtras
 import app.weathertrack.core.util.runCatchingCancellable
 import app.weathertrack.core.walk.WalkPlanner
 import app.weathertrack.data.db.PlaceEntity
@@ -42,7 +51,12 @@ object NowSnapshot {
         val cfg = c.settings.current
         val selected = c.places.selected()?.id
         val places = c.places.all()
-        val placeJson = places.mapNotNull { p -> runCatchingCancellable { place(c, p, now) }.getOrNull() }
+        // Your Chilly and Too warm taps everywhere, and the comfort zone they set, as Today shows them.
+        val taps = runCatchingCancellable {
+            c.forecastCheck.allFeelings(now - 365 * 86400L).filter { it.kind == Feeling.Kind.CHILLY || it.kind == Feeling.Kind.WARM }
+        }.getOrDefault(emptyList())
+        val comfortZone = if (cfg.learnComfort) ComfortMap.zone(taps, now) else ComfortMap.STANDARD
+        val placeJson = places.mapNotNull { p -> runCatchingCancellable { place(c, p, now, taps, comfortZone) }.getOrNull() }
         return buildJsonObject {
             put("version", 1)
             put("generatedAt", System.currentTimeMillis())
@@ -55,13 +69,28 @@ object NowSnapshot {
                 put("heatingBase", cfg.heatingBase); put("coolingBase", cfg.coolingBase)
             }
             putJsonArray("places") { placeJson.forEach { add(it) } }
+            // The scales behind the explainers: the same for every place.
+            put("scales", TodayExtras.scales())
             putJsonObject("sourceLabels") {
                 (Sources.ALL.map { Sources.key(it) } + app.weathertrack.core.sources.BlendScore.KEY).forEach { put(it, Sources.label(it)) }
             }
         }.toString()
     }
 
-    private suspend fun place(c: AppContainer, p: PlaceEntity, now: Long): JsonObject {
+    /** Stored history near today's date, per place. It only changes when the day does, and reading it all is slow. */
+    private val nearToday = java.util.concurrent.ConcurrentHashMap<Long, Pair<LocalDate, List<ClimateDay>>>()
+
+    private suspend fun historyNear(c: AppContainer, placeId: Long, today: LocalDate): List<ClimateDay> {
+        nearToday[placeId]?.takeIf { it.first == today }?.let { return it.second }
+        val near = c.climate.days(placeId).filter { d ->
+            val gap = kotlin.math.abs(d.date.dayOfYear - today.dayOfYear)
+            minOf(gap, 366 - gap) <= 12
+        }
+        nearToday[placeId] = today to near
+        return near
+    }
+
+    private suspend fun place(c: AppContainer, p: PlaceEntity, now: Long, taps: List<Feeling>, comfortZone: ComfortZone): JsonObject {
         val cfg = c.settings.current
         val stored = c.weather.cachedForecast(p)
         val f = stored?.forecast
@@ -82,6 +111,11 @@ object NowSnapshot {
                 .toMap()
             Garden.outlook(days, today, Shelter.of(cfg.gardenShelter), reports)
         }.getOrNull()
+        // For the explainers and the comfort map: the last day's air, and how today compares with other years.
+        val pastAir: List<AirPoint> = if (f == null) emptyList() else runCatchingCancellable { c.forecastCheck.pastAir(p.id, now - 25 * 3600L, now) }.getOrDefault(emptyList())
+        val notes: Map<Measure, HistoryNote> = if (f == null) emptyMap() else runCatchingCancellable {
+            TodayExtras.historyNotes(historyNear(c, p.id, today), pastAir, f, zone, today)
+        }.getOrDefault(emptyMap())
         val withSources = f != null && c.places.savesSources(p.id)
         val sourceView = if (!withSources) null else runCatchingCancellable {
             val from = now - 60 * 86400L
@@ -153,6 +187,14 @@ object NowSnapshot {
                     }
                 }
             }
+            val you = You(
+                petLimit = cfg.petHotFeelsLike.toDouble(),
+                chilly = cfg.learnedChilly.takeIf { cfg.learnComfort && !it.isNaN() }, warm = cfg.learnedWarm.takeIf { cfg.learnComfort && !it.isNaN() },
+                umbrellaMaxGust = cfg.umbrellaMaxGust.toDouble(), skinType = cfg.skinType,
+            )
+            runCatching { TodayExtras.explain(f, walks, you, notes, now, zone) { Format.time(it, zone) } }.getOrNull()?.let { put("explain", it) }
+            runCatching { TodayExtras.comfort(f, pastAir, taps, comfortZone, cfg.petHotFeelsLike.toDouble(), walks, now, zone) { Format.time(it, zone) } }
+                .getOrNull()?.let { put("comfort", it) }
             putJsonArray("alerts") {
                 TriggerCalculator.evaluate(f.hourly, f.quarterHourly, now, cfg.triggerThresholds) { t -> Format.time(t, zone) }.forEach { t ->
                     addJsonObject { put("kind", t.kind.name); put("at", t.at); num("value", t.value); put("text", t.text) }

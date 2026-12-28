@@ -29,10 +29,14 @@ const nowS = () => Math.floor(Date.now() / 1000);
 const hour0 = Math.floor(nowS() / H) * H;
 const gz = (rows) => zlib.gzipSync(rows.map((r) => r.join(',')).join('\n') + '\n');
 const iso = (n) => new Date(Date.now() + n * 86400e3).toISOString().slice(0, 10);
+// What the phone sends for the explainers and the comfort map: written by core's TodayExtrasTest, so it is the app's own output.
+const extras = JSON.parse(fs.readFileSync(path.join(__dirname, 'today_extras.json'), 'utf8'));
 const phone = {
   now: () => ({
     version: 1, generatedAt: phone.generatedAt, selectedPlaceId: 1, settings: { walkWindows: [] }, sourceLabels: {},
+    ...(phone.extras ? { scales: extras.scales } : {}),
     places: [{
+      ...(phone.extras ? { explain: extras.explain, comfort: extras.comfort } : {}),
       id: 1, name: 'Testville', region: 'Test', country: 'Nowhere', lat: 0, lon: 0, timezone: 'UTC', sortOrder: 0, fetchedAt: Date.now(),
       current: { temp: phone.temp, feels: 17, wind: 10, gust: 20, text: 'Clear' },
       hourly: Array.from({ length: 48 }, (_, i) => ({ t: hour0 + i * H, temp: 15, feels: 14, chance: 20, mm: 0 })), daily: [],
@@ -40,6 +44,8 @@ const phone = {
   }),
   temp: 18,
   generatedAt: Date.now(),
+  /** False for a phone on a version before the explainers. */
+  extras: true,
 };
 const files = {
   'data/observed_day/all.csv.gz': gz([['place_id', 'date', 'temperature_max', 'temperature_min', 'precipitation_sum'], ...[1, 2, 3, 4, 5].map((n) => [1, iso(-n), 20 + n, 10, n % 2])]),
@@ -116,6 +122,17 @@ let failed = 0;
 async function check(name, fn) {
   try { await fn(); console.log('ok  ', name); } catch (e) { failed++; console.log('FAIL', name, '\n    ', String(e.message).split('\n').slice(0, 6).join('\n     ')); }
 }
+/** With WEB_TEST_SHOTS=<folder>, saves pictures of the page in light and dark, to look at after changing how it looks. */
+async function shot(page, name, part) {
+  const dir = process.env.WEB_TEST_SHOTS;
+  if (!dir) return;
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.waitForTimeout(300);
+    await (part || page).screenshot({ path: path.join(dir, `${name}-${scheme}.png`) });
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+}
 const hasSignIn = (page) => page.evaluate(() => !!localStorage.getItem('wt.refreshToken'));
 
 (async () => {
@@ -176,6 +193,85 @@ const hasSignIn = (page) => page.evaluate(() => !!localStorage.getItem('wt.refre
     phone.generatedAt = Date.now() + 1;
     await page.evaluate(() => { const real = Date.now; Date.now = () => real() + 10 * 60_000; document.dispatchEvent(new Event('visibilitychange')); });
     await page.locator('.hero .temp', { hasText: '23' }).waitFor();
+  });
+
+  await check('a page left open keeps itself up to date', async () => {
+    const open = await context.newPage();
+    // Lets the test run the page's own timers without waiting for them.
+    await open.addInitScript(() => {
+      const real = window.setInterval;
+      window.timers = [];
+      window.setInterval = (fn, ms, ...rest) => { window.timers.push([fn, ms]); return real(fn, ms, ...rest); };
+    });
+    const later = (minutes, how) => open.evaluate(([m, h]) => {
+      const real = Date.now;
+      Date.now = () => real() + m * 60_000;
+      if (h === 'focus') window.dispatchEvent(new Event('focus'));
+      else for (const [fn, ms] of window.timers) if (ms >= 30_000) fn();
+    }, [minutes, how]);
+    phone.generatedAt = Date.now();
+    await open.goto(url);
+    await open.locator('h1', { hasText: 'Testville' }).waitFor();
+    // Nothing new from the phone: only the line that says how old it is moves on.
+    await later(20, 'focus');
+    await open.locator('#topRight', { hasText: 'Phone: 20 min ago' }).waitFor();
+    phone.temp = 27;
+    phone.generatedAt = Date.now() + 1;
+    await later(20, 'timer');
+    await open.locator('.hero .temp', { hasText: '27' }).waitFor();
+    await open.close();
+  });
+
+  await check('a value opens its explainer, in the phone\'s own words', async () => {
+    await page.reload();
+    await today();
+    await page.locator('.explain-chip', { hasText: 'Feels like' }).click();
+    const d = page.locator('dialog#explain');
+    await d.locator('.explain-value', { hasText: '26°' }).waitFor();
+    assert.equal(await d.evaluate((e) => e.open), true);
+    const text = await d.innerText();
+    for (const part of ['Warm', 'How warm it feels on your skin', 'For you', 'The pup', 'Too hot from 15h', 'At this place', 'higher than nearly all late December days here since 1960', 'From 732 days'])
+      assert.ok(text.includes(part), `"${part}" is missing from: ${text}`);
+    assert.equal(await d.locator('.scale-bar i').count(), 8);
+    assert.equal(await d.locator('.scale-bar i.on').count(), 1);
+    assert.equal(await d.locator('.hist-bars i').count(), 14);
+    // The marker sits over the step the value is in.
+    const [mark, on] = await Promise.all([d.locator('.scale-mark').boundingBox(), d.locator('.scale-bar i.on').boundingBox()]);
+    assert.ok(mark.x + mark.width / 2 >= on.x && mark.x + mark.width / 2 <= on.x + on.width, 'the marker is off its step');
+    await shot(page, 'explainer');
+    await d.locator('.explain-tabs button', { hasText: 'Dew point' }).click();
+    await d.locator('.explain-value', { hasText: '16°' }).waitFor();
+    assert.ok((await d.innerText()).includes('Why not just humidity %?'));
+    await d.locator('summary', { hasText: 'See the full scale' }).click();
+    assert.equal(await d.locator('.full-scale tr.on').innerText().then((t) => t.includes('Slightly humid') && t.includes('now, 16°')), true);
+    await d.locator('[data-close]').click();
+    assert.equal(await d.evaluate((e) => e.open), false);
+  });
+
+  await check('the comfort map draws the day, with a table of the same hours', async () => {
+    const card = page.locator('#comfort');
+    await card.locator('#comfortChart svg').first().waitFor();
+    const text = await card.innerText();
+    for (const part of ['Hot and muggy right now', 'Evening walk, today', 'Too hot for the pup from 16h', 'Last 24 hours', 'Next 24 hours', 'You tapped Chilly', 'You tapped Too warm', 'Comfort zone', 'Now'])
+      assert.ok(text.includes(part), `"${part}" is missing from: ${text}`);
+    assert.equal(await card.locator('details table tr').count(), 1 + 15 + 1 + 24);
+    const [outer, svg] = await Promise.all([card.boundingBox(), card.locator('#comfortChart svg').first().boundingBox()]);
+    // Pointing anywhere on the map names the nearest hour.
+    const chart = card.locator('#comfortChart svg').first();
+    await chart.scrollIntoViewIfNeeded();
+    await chart.hover({ position: { x: svg.width * 0.55, y: svg.height * 0.3 } });
+    await chart.locator('[aria-label=tip]', { hasText: 'Humidity' }).waitFor();
+    assert.match(await chart.locator('[aria-label=tip]').textContent(), /dew point 16°/);
+    await shot(page, 'comfort-map', card);
+    assert.ok(svg.x >= outer.x && svg.x + svg.width <= outer.x + outer.width + 1, 'the chart is wider than its card');
+  });
+
+  await check('a phone on an older version still shows Today, without those cards', async () => {
+    phone.extras = false;
+    await page.reload();
+    await today();
+    assert.equal(await page.locator('#comfort, .explain-chips').count(), 0);
+    phone.extras = true;
   });
 
   await check('OpenStreetMap is told the site address, and nothing more', async () => {
