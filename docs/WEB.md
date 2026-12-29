@@ -24,6 +24,13 @@ There is no server of ours: the host only serves the page's code, and the data g
    IndexedDB, and works everything out locally. Charts use Observable Plot; History, Forecast check, Sources,
    Home climate and Data use DuckDB (WebAssembly) in the page. Both load from jsDelivr, pinned to a version.
 
+The bar of the next 24 hours on Today and Places (`daybar.js`) needs nothing new from the phone: its sky colours come from the
+sun's height, worked out in the page from the place's position, and the rest from the hours already in `now.json`.
+
+Hour by hour (`hours.js`) shows the same hours. How sure each value is comes from `agree` in `sources.blend`: `[lowest, highest, level]`
+for `temp`, `rain`, `wind` and `cloud`, worked out by `Agreement` in `core`. It is there for places whose sources are saved, from 1.20 on.
+Like the rest of the blend, its rain is for the hour that ends at `t`; the page lines it up with `hourly`, where rain is for the hour that starts.
+
 No build step: the page is plain HTML, CSS and JavaScript modules.
 
 A page that stays open looks for a newer `now.json` every 5 minutes while it shows, and when its tab or window comes

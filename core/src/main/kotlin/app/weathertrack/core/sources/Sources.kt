@@ -147,7 +147,44 @@ data class BlendHour(
     val sources: Int,
     val windSpeed: Double? = null,
     val cloudCover: Double? = null,
+    /** How closely the sources agree on each value; null with fewer than [Agreement.MIN_SOURCES] of them. */
+    val tempAgreement: Agreement? = null,
+    val rainAgreement: Agreement? = null,
+    val windAgreement: Agreement? = null,
+    val cloudAgreement: Agreement? = null,
 )
+
+/**
+ * How closely the sources agree on one value for one hour: the lowest and highest any of them gives, and a
+ * [level] from 1 (they are far apart) to 4 (they nearly all say the same). The level comes from the spread
+ * around the blend, with each source counted by its weight in the blend, so one odd source with a poor
+ * record doesn't sink it.
+ */
+data class Agreement(val low: Double, val high: Double, val level: Int) {
+    /** The largest weighted spread for levels 4, 3 and 2, in the value's own unit. */
+    enum class Kind(val high: Double, val good: Double, val fair: Double) {
+        TEMP(0.8, 1.5, 2.5), RAIN(8.0, 18.0, 30.0), WIND(3.0, 5.0, 8.0), CLOUD(12.0, 22.0, 32.0)
+    }
+
+    companion object {
+        const val MIN_SOURCES = 3
+
+        /** [values] are each source's value and its weight. */
+        fun of(kind: Kind, values: List<Pair<Double, Double>>): Agreement? {
+            val total = values.sumOf { it.second }
+            if (values.size < MIN_SOURCES || total <= 0) return null
+            val mean = values.sumOf { it.first * it.second } / total
+            val spread = kotlin.math.sqrt(values.sumOf { (it.first - mean) * (it.first - mean) * it.second } / total)
+            val level = when {
+                spread <= kind.high -> 4
+                spread <= kind.good -> 3
+                spread <= kind.fair -> 2
+                else -> 1
+            }
+            return Agreement(values.minOf { it.first }, values.maxOf { it.first }, level)
+        }
+    }
+}
 
 object Sources {
     /** Open-Meteo single-run models with global coverage. Unknown names fall back to [MODELS_SAFE]. */
@@ -468,6 +505,10 @@ object Sources {
                 r.minOfOrNull { it.rainChance!! }, r.maxOfOrNull { it.rainChance!! }, rows.size,
                 if (ww > 0) ws.sumOf { it.windSpeed!! * w.getValue(it.source).wind } / ww else null,
                 if (cw > 0) cs.sumOf { it.cloudCover!! * w.getValue(it.source).cloud } / cw else null,
+                Agreement.of(Agreement.Kind.TEMP, t.map { it.temperature!! to w.getValue(it.source).temp }),
+                Agreement.of(Agreement.Kind.RAIN, r.map { it.rainChance!! to w.getValue(it.source).rain }),
+                Agreement.of(Agreement.Kind.WIND, ws.map { it.windSpeed!! to w.getValue(it.source).wind }),
+                Agreement.of(Agreement.Kind.CLOUD, cs.map { it.cloudCover!! to w.getValue(it.source).cloud }),
             )
         }
     }

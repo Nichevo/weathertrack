@@ -39,10 +39,17 @@ const phone = {
       ...(phone.extras ? { explain: extras.explain, comfort: extras.comfort } : {}),
       id: 1, name: 'Testville', region: 'Test', country: 'Nowhere', lat: 0, lon: 0, timezone: 'UTC', sortOrder: 0, fetchedAt: Date.now(),
       current: { temp: phone.temp, feels: 17, wind: 10, gust: 20, text: 'Clear' },
-      hourly: Array.from({ length: 48 }, (_, i) => ({ t: hour0 + i * H, temp: 15, feels: 14, chance: 20, mm: 0 })), daily: [],
+      // Rain is likely from 3 to 5 hours on, and possible for the hour after.
+      hourly: Array.from({ length: 48 }, (_, i) => ({ t: hour0 + i * H, temp: 15, feels: 14, chance: i === 3 || i === 4 ? 80 : i === 5 ? 40 : 10, mm: 0, code: i === 3 || i === 4 ? 61 : 1, wind: 10, gust: 20, dir: 270, cloud: 30, hum: 70 })),
+      daily: [{ date: iso(0), sunrise: hour0 + 7 * H, sunset: hour0 + 19 * H }],
+      ...(phone.agree ? { sources: { blend: Array.from({ length: 48 }, (_, i) => ({ t: hour0 + i * H, temp: 15.4, chance: 12, wind: 11, cloud: 35,
+        // Rain is for the hour that ends at t: the sources disagree about the hour that starts 3 hours on.
+        agree: { temp: [14, 17, 3], rain: i === 4 ? [5, 90, 1] : [5, 10, 4], wind: [9, 12, 4] } })) } } : {}),
     }],
   }),
   temp: 18,
+  /** False for a place whose sources aren't saved, or a phone on a version before 1.20. */
+  agree: true,
   generatedAt: Date.now(),
   /** False for a phone on a version before the explainers. */
   extras: true,
@@ -264,6 +271,69 @@ const hasSignIn = (page) => page.evaluate(() => !!localStorage.getItem('wt.refre
     assert.match(await chart.locator('[aria-label=tip]').textContent(), /dew point 16°/);
     await shot(page, 'comfort-map', card);
     assert.ok(svg.x >= outer.x && svg.x + svg.width <= outer.x + outer.width + 1, 'the chart is wider than its card');
+  });
+
+  await check('the bar shows the next 24 hours, with the rain and the sun', async () => {
+    const bar = page.locator('#dayBar');
+    await bar.locator('.daybar-sky').waitFor();
+    const say = await bar.locator('[role=img]').getAttribute('aria-label');
+    for (const part of ['Next 24 hours at Testville', 'rain likely', 'rain possible', 'Sunrise', 'Sunset']) assert.ok(say.includes(part), `"${part}" is missing from: ${say}`);
+    assert.equal(await bar.locator('.daybar-sky .likely').count(), 1); // two hours in a row are one stretch
+    assert.equal(await bar.locator('.daybar-sky .possible').count(), 1);
+    assert.ok(await bar.locator('.daybar-top span').count() >= 10);
+    // The stripes sit where the rain is: from 3 to 5 hours after the start of this hour.
+    const [sky, wet] = await Promise.all([bar.locator('.daybar-sky').boundingBox(), bar.locator('.daybar-sky .likely').boundingBox()]);
+    const from = Date.now() / 1000;
+    assert.ok(Math.abs(wet.x - sky.x - ((hour0 + 3 * H - from) / (24 * H)) * sky.width) < 4, 'the stripes are out of place');
+    await bar.locator('.daybar-sky').hover({ position: { x: wet.x - sky.x + 10, y: 10 } });
+    await bar.locator('.daybar-tip', { hasText: 'Rain 80%' }).waitFor();
+    await shot(page, 'day-bar', bar);
+  });
+
+  await check('the sky colours follow the sun', async () => {
+    const heights = await page.evaluate(async () => {
+      const { sunHeight } = await import('/js/daybar.js');
+      const at = (s) => Date.parse(s) / 1000;
+      return [sunHeight(at('2026-03-20T12:07:00Z'), 0, 0), sunHeight(at('2026-06-21T12:02:00Z'), 51.48, 0), sunHeight(at('2026-06-21T00:02:00Z'), 51.48, 0)];
+    });
+    // Overhead at the equinox; 90 - 51.48 + 23.44 at midsummer noon in Greenwich, and as far below at midnight.
+    [90, 61.96, -15.08].forEach((want, i) => assert.ok(Math.abs(heights[i] - want) < 0.6, `${heights[i]} is not ${want}`));
+  });
+
+  await check('hour by hour says how sure each value is, under the graph', async () => {
+    const box = page.locator('#hours');
+    assert.equal(await box.locator('.hours-pick').count(), 48);
+    assert.equal(await page.locator('#tempChart svg').first().isVisible(), true);
+    const [graph, hours] = await Promise.all([page.locator('#tempChart').boundingBox(), box.boundingBox()]);
+    assert.ok(hours.y > graph.y);
+    // Three hours on: the blend's rain for the hour that ends an hour later belongs to it.
+    await box.locator('.hours-pick').nth(3).click();
+    let text = await box.locator('.hours-details').innerText();
+    for (const part of ['80%', 'Sources 5% to 90%', 'Low confidence', 'Sources 14° to 17°, blend 15°', 'Good confidence', 'High confidence', 'From the west', 'Too few sources', 'One source, so not scored'])
+      assert.ok(text.includes(part), `"${part}" is missing from: ${text}`);
+    await page.keyboard.press('ArrowRight');
+    text = await box.locator('.hours-details').innerText();
+    assert.ok(text.includes('Sources 5% to 10%') && !text.includes('Low confidence'));
+    // The hour stays open when the page redraws itself with newer data.
+    const open = () => box.locator('.hours-pick[aria-pressed=true]').getAttribute('aria-label');
+    const before = await open();
+    await page.locator('nav a', { hasText: 'Places' }).click();
+    await page.locator('[data-daybar="1"] .daybar-sky').waitFor();
+    await page.locator('nav a', { hasText: 'Today' }).click();
+    await box.locator('.hours-pick').first().waitFor();
+    assert.equal(await open(), before);
+    await shot(page, 'hours', box);
+  });
+
+  await check('a place without saved sources shows the hours alone', async () => {
+    phone.agree = false;
+    await page.reload();
+    await today();
+    const text = await page.locator('#hours').innerText();
+    assert.ok(!text.includes('confidence') && !text.includes('How sure, 1 to 4') && text.includes('All sources on'));
+    phone.agree = true;
+    await page.reload();
+    await today();
   });
 
   await check('a phone on an older version still shows Today, without those cards', async () => {

@@ -2,6 +2,14 @@
 
 Each release adds a section at the top. The app shows the one matching the installed version.
 
+## 1.20 · The day as one bar, and hour by hour, on the PC
+- The web page and the Windows app show the next 24 hours as one bar on Today: the colour of the sky through daylight, dusk and night, stripes where rain is possible or likely, and the weather and temperature above it. Sunrise and sunset are marked with their times.
+- The same bar is on each place on the Places page. Every bar starts now and uses that place's own clock.
+- Point at a bar for that hour's temperature, feels like, rain and wind.
+- New Hour by hour under the graph, which stays as it was: 48 hours with weather, temperature, rain chance and wind. Choose an hour for its details.
+- How sure each value is, hour by hour: temperature, rain, wind and cloud each get 1 to 4 for how closely the forecast sources agree, with the lowest and highest any source says. Sources with a better record here count for more. Feels like and humidity come from one source, so they have no score.
+- How sure shows for the place selected on the phone and places with All sources on. It needs this version on the phone too, which now sends it with Sync to web. The phone's own screens haven't changed.
+
 ## 1.19 · Restore from a backup, warnings, and explainers on the PC
 - Restore from a backup, in Settings › Backup to Dropbox. Pick a weekly backup or the daily copy that Sync to web sends. It is downloaded and checked first, then the app closes and opens again with the backup in place. If the backup won't open, what you had comes back by itself. What was on the phone is also kept for 7 days, with Undo the restore next to the button. Your settings aren't part of a backup, so they stay as they are.
 - A warning when something has quietly stopped: a card at the top of Today, and one notification, when there has been no backup for 10 days, when Sync to web hasn't worked for 3 days, or when your PC hasn't recorded for 3 days. It goes away when the thing works again, or tap Hide.

@@ -2,6 +2,8 @@
 import { esc, temp, pct, mm, kmh, time, dayTime, dateLabel, today as todayAt, ago, hour } from '../format.js';
 import { draw, base, legend } from '../charts.js';
 import { placePicker } from '../app.js';
+import { dayBarKey, drawDayBar, hasDayBar } from '../daybar.js';
+import { drawHours, hasHours, hoursCard } from '../hours.js';
 import { explainChips, wireExplain, comfortCard, drawComfort } from '../explain.js';
 
 const LEVEL = { YES: 'yes', MAYBE: 'maybe', NO: 'no' };
@@ -59,6 +61,8 @@ export async function render(el, { now, place: p }) {
         ${alerts.length ? `<div class="small" style="margin-top:6px">${alerts.map((a) => `⚠ ${esc(a.text)}`).join('<br>')}</div>` : ''}
       </div>
 
+      ${hasDayBar(p) ? `<div class="card span-12"><h2>Next 24 hours</h2><div id="dayBar"></div>${dayBarKey()}</div>` : ''}
+
       ${chips ? `<div class="card span-12"><h2>Right now</h2>${chips}<p class="small muted" style="margin:8px 0 0">Choose a value to see what it means, what it means for you, and how today compares with other years here.</p></div>` : ''}
 
       <div class="card span-8">
@@ -70,6 +74,8 @@ export async function render(el, { now, place: p }) {
         ${p.quarter?.some((q) => q.mm > 0) ? `<h3 style="margin-top:10px">Rain nowcast, 15-minute steps</h3><div class="chart" id="quarterChart"></div>` : ''}
       </div>
       <div class="card span-4" id="sure"></div>
+
+      ${hasHours(p) ? hoursCard() : ''}
 
       ${comfortCard(p)}
 
@@ -86,7 +92,9 @@ export async function render(el, { now, place: p }) {
       </div>
     </div>`;
 
+  drawDayBar(el.querySelector('#dayBar'), p);
   hourCharts(p, zone, nowS);
+  drawHours(el.querySelector('#hours'), p);
   wireExplain(el, now, p);
   drawComfort(el, p);
   el.querySelector('#sure').innerHTML = sureCard(p, zone);
@@ -208,7 +216,8 @@ function daysTable(p) {
 function blendCard(p, zone) {
   const s = p.sources;
   if (!s) return '<p class="muted small">The phone saves every source for the selected place and any place set to "All sources".</p>';
-  const next = (s.blend || []).slice(0, 12);
+  // Rain in the blend is for the hour that ends at its time, so the hour under way is the first to end from now.
+  const next = (s.blend || []).filter((b) => b.t * 1000 > Date.now()).slice(0, 12);
   const overview = (s.overview || []).map((a) => `<tr><td>${esc(a.area)}</td><td>${esc(a.health)}</td><td class="small muted">${a.hours} h</td></tr>`).join('');
   return `
     ${overview ? `<table class="small"><tr><th>Area</th><th>Blend lately</th><th></th></tr>${overview}</table>` : ''}

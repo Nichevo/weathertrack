@@ -174,3 +174,67 @@ tr.on td { background: var(--surface-2); }
 .comfort .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .comfort p { margin: 0 0 10px; }
 @media (max-width: 1000px) { .comfort { grid-template-columns: minmax(0, 1fr); } }
+
+/* The next 24 hours as one bar (daybar.js). Stripes and lines sit on the sky's own colours, the same in light and dark. */
+.daybar { position: relative; }
+.daybar-in { position: relative; font-variant-numeric: tabular-nums; }
+.daybar-top { position: relative; height: 50px; }
+.daybar-top span, .daybar-hours span { position: absolute; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; white-space: nowrap; }
+.daybar-top svg { width: 28px; height: 28px; }
+.daybar svg, .hours-in g svg { fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.daybar-top b { font-size: 0.9rem; line-height: 1.2; min-height: 1.2em; }
+:is(.daybar, .hours-in) .sun { stroke: var(--series-4); fill: color-mix(in srgb, var(--series-4) 25%, transparent); }
+:is(.daybar, .hours-in) .moon { stroke: var(--series-7); fill: color-mix(in srgb, var(--series-7) 25%, transparent); }
+:is(.daybar, .hours-in) .cloud { stroke: var(--text-secondary); fill: var(--surface-2); }
+:is(.daybar, .hours-in) .line { stroke: var(--text-secondary); }
+:is(.daybar, .hours-in) .drop { stroke: var(--series-1); stroke-width: 2.2; }
+:is(.daybar, .hours-in) .bolt { stroke: var(--series-4); stroke-width: 2.2; }
+.daybar-sky { position: relative; height: 34px; border-radius: 9px; overflow: hidden; }
+.daybar-sky i { position: absolute; top: 0; bottom: 0; }
+.possible { background: repeating-linear-gradient(120deg, rgb(255 255 255 / 0.55) 0 2px, transparent 2px 9px); }
+.likely { background: repeating-linear-gradient(120deg, rgb(255 255 255 / 0.85) 0 3px, transparent 3px 6px); }
+.daybar-sky .sunline { width: 3px; margin-left: -1.5px; background: #ffe08a; }
+.daybar-sky .daybar-point { width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5); }
+.daybar-now { position: absolute; left: 5px; top: 50%; transform: translateY(-50%); padding: 1px 6px; border-radius: 6px; background: rgb(0 0 0 / 0.6); color: #fff; font-size: 0.8rem; font-weight: 600; }
+.daybar-hours { position: relative; height: 24px; font-size: 0.8rem; color: var(--text-secondary); }
+.daybar-hours span::before { content: ''; width: 1px; height: 5px; background: var(--text-secondary); }
+.daybar-suns { position: relative; height: 18px; font-size: 0.8rem; font-weight: 600; }
+.daybar-suns span { position: absolute; text-align: center; white-space: nowrap; }
+.daybar-tip { position: absolute; z-index: 5; top: 92px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); font-size: 0.8rem; white-space: nowrap; pointer-events: none; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
+.daybar-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }
+.daybar-key i { display: inline-block; width: 22px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background-color: #1f2f70; }
+
+/* Hour by hour (hours.js): the names of the rows stay put while the hours scroll. */
+.hours { display: flex; }
+.hours-names { position: relative; flex: none; }
+.hours-names div { position: absolute; line-height: 1.25; }
+.hours-names span { font-size: 0.72rem; }
+.hours-names .strong { color: var(--text-primary); font-weight: 600; white-space: nowrap; }
+.hours-scroll { overflow-x: auto; min-width: 0; flex: 1; }
+.hours-in { position: relative; font-variant-numeric: tabular-nums; }
+.hours-in > svg { display: block; font-size: 12px; fill: var(--text-primary); }
+.hours-in text { text-anchor: middle; }
+.hours-in text.strong { font-weight: 600; }
+.hours-in .night { fill: var(--text-secondary); opacity: 0.12; }
+.hours-in .band { fill: var(--series-2); opacity: 0.22; }
+.hours-in .temp-line { fill: none; stroke: var(--series-2); stroke-width: 2; }
+.hours-in > svg > circle { fill: var(--surface-1); stroke: var(--series-2); stroke-width: 2; }
+.hours-in .rain { fill: var(--series-1); }
+.hours-in .range { stroke: var(--text-primary); stroke-width: 1.5; }
+.hours-in .chance { fill: var(--accent); font-weight: 600; font-size: 11px; }
+.hours-in .arrow, .hours-in .none { fill: var(--text-secondary); }
+.hours-in .sure { fill: var(--accent); }
+.hours-in .sure.s1 { opacity: 0.1; } .hours-in .sure.s2 { opacity: 0.28; } .hours-in .sure.s3 { opacity: 0.55; }
+.hours-in .sure-n { font-size: 11px; } .hours-in .sure-n.s4 { fill: var(--surface-1); }
+.hours-pick { position: absolute; top: 0; bottom: 0; padding: 0; border: 2px solid transparent; border-radius: 8px; background: none; }
+.hours-pick:hover { border-color: var(--border); }
+.hours-pick[aria-pressed="true"] { border-color: var(--accent); }
+.hours-pick:focus-visible { outline: 2px solid var(--text-primary); outline-offset: -4px; }
+.hours-details { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 20px; margin-top: 12px; padding: 12px 16px; border-radius: 10px; background: var(--surface-2); }
+.hours-when { grid-column: 1 / -1; }
+.hours-details .label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); }
+.hours-details .value { font-size: 1.25rem; font-weight: 700; line-height: 1.3; }
+.sure-dots { display: inline-flex; gap: 3px; margin-right: 6px; vertical-align: 1px; }
+.sure-dots i { width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--text-secondary); }
+.sure-dots i.on { background: var(--accent); box-shadow: none; }
+@media (max-width: 700px) { .hours-details { grid-template-columns: repeat(2, 1fr); } }
