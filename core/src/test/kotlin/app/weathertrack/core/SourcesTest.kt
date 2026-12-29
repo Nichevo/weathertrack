@@ -11,6 +11,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SourcesTest {
+    @Test fun agreementFollowsTheSpreadOfTheSources() {
+        fun hour(vararg temps: Double) = temps.mapIndexed { i, v -> SourceHour("s$i", 7200, v, 0.0, 5.0, 10.0 + i, null) }
+        fun blend(rows: List<SourceHour>, weights: List<Double> = rows.map { 1.0 }) = Sources.blend(
+            rows, rows.mapIndexed { i, r -> app.weathertrack.core.sources.SourceWeight(r.source, weights[i], weights[i], weights[i], weights[i]) }, 3600).single()
+        val close = blend(hour(15.0, 15.5, 15.2, 15.1))
+        assertEquals(4, close.tempAgreement!!.level)
+        assertEquals(15.0, close.tempAgreement!!.low, 1e-9)
+        assertEquals(15.5, close.tempAgreement!!.high, 1e-9)
+        assertEquals(4, close.rainAgreement!!.level)
+        assertEquals(4, close.windAgreement!!.level)
+        assertEquals(null, close.cloudAgreement) // no source gave cloud
+        assertEquals(1, blend(hour(10.0, 13.0, 16.0, 19.0)).tempAgreement!!.level)
+        // One odd source matters less when it has a poor record, but the range still shows it.
+        val odd = hour(15.0, 15.0, 15.0, 20.0)
+        assertEquals(2, blend(odd).tempAgreement!!.level)
+        assertEquals(4, blend(odd, listOf(1.0, 1.0, 1.0, 0.05)).tempAgreement!!.level)
+        assertEquals(20.0, blend(odd, listOf(1.0, 1.0, 1.0, 0.05)).tempAgreement!!.high, 1e-9)
+        assertEquals(null, blend(hour(15.0, 15.0)).tempAgreement) // two sources say too little
+    }
+
     @Test fun parsesMultiModelKeys() {
         val body = """{"hourly":{"time":[3600,7200],"temperature_2m_ecmwf_ifs025":[15.0,16.0],"precipitation_ecmwf_ifs025":[0.0,0.4],
             "temperature_2m_gfs_seamless":[14.0,null],"precipitation_gfs_seamless":[1.2,null],"precipitation_probability_gfs_seamless":[80,null]}}"""

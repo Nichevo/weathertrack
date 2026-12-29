@@ -280,10 +280,21 @@ object NowSnapshot {
                         }
                         put("overviewDays", v.overviewDays)
                         putJsonArray("blend") {
-                            v.blend.filter { it.time >= now && it.time <= now + 48 * 3600 }.forEach { b ->
+                            v.blend.filter { it.time > now - 3600 && it.time <= now + 48 * 3600 }.forEach { b ->
                                 addJsonObject {
                                     put("t", b.time); num("temp", b.temperature); num("chance", b.rainChance); num("chanceLow", b.chanceLow)
                                     num("chanceHigh", b.chanceHigh); put("n", b.sources); num("wind", b.windSpeed); num("cloud", b.cloudCover)
+                                    // Lowest, highest and how closely they agree (1 to 4). Rain is for the hour ending at t.
+                                    putJsonObject("agree") {
+                                        listOf("temp" to b.tempAgreement, "rain" to b.rainAgreement, "wind" to b.windAgreement, "cloud" to b.cloudAgreement)
+                                            .forEach { (key, a) ->
+                                                if (a != null) putJsonArray(key) {
+                                                    add(kotlinx.serialization.json.JsonPrimitive(round(a.low * 10) / 10))
+                                                    add(kotlinx.serialization.json.JsonPrimitive(round(a.high * 10) / 10))
+                                                    add(kotlinx.serialization.json.JsonPrimitive(a.level))
+                                                }
+                                            }
+                                    }
                                 }
                             }
                         }
