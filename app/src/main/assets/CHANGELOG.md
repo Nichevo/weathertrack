@@ -2,6 +2,13 @@
 
 Each release adds a section at the top. The app shows the one matching the installed version.
 
+## 1.21 · The PC works out how sure each hour is
+- In the Windows app, How sure in Hour by hour is now worked out on the PC. It asks every forecast source itself, so the scores no longer wait for the phone's last sync or need a newer version on the phone.
+- It works for every saved place, not only the selected one and places with All sources on. It asks for a place when you open it, and keeps the scores current while the page stays open.
+- Where the phone keeps a record of how well each source does, the better ones still count for more. Elsewhere they all count the same. The card says which, and when the sources were fetched.
+- If the PC can't reach the sources, the phone's scores show instead, and the card says so.
+- Blend of sources next to it uses the same numbers. Recording doesn't need to be on. The web page in a browser still shows the phone's scores, and the phone hasn't changed.
+
 ## 1.20 · The day as one bar, and hour by hour, on the PC
 - The web page and the Windows app show the next 24 hours as one bar on Today: the colour of the sky through daylight, dusk and night, stripes where rain is possible or likely, and the weather and temperature above it. Sunrise and sunset are marked with their times.
 - The same bar is on each place on the Places page. Every bar starts now and uses that place's own clock.

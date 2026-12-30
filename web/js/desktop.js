@@ -96,6 +96,11 @@ export function shareSignIn(c) {
   shared = next;
   invoke('record_sign_in', { key: c?.key ?? null, refresh: c?.refresh ?? null }).catch((e) => { shared = undefined; console.warn('Recording', e); });
 }
+/**
+ * How sure each hour is at [p], worked out by the app itself from every forecast source: { hours, sources, at,
+ * trouble }, with hours as in now.json's `sources.blend`. The app fetches only what is due, so asking often is fine.
+ */
+export const confidence = (p) => invoke('confidence', { lat: p.lat, lon: p.lon, weights: p.sources?.weights || [] });
 export const recordView = () => invoke('record_view');
 export const setRecording = (on) => invoke('record_set', { on });
 

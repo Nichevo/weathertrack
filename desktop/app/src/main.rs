@@ -9,7 +9,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
 use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WindowEvent};
-use weathertrack_recorder::{Hosts, Recorder, SignIn};
+use weathertrack_recorder::{confidence::Weight, Confidence, Hosts, Recorder, SignIn};
 use weathertrack_updates::{now_ms, Source, Updater, View};
 
 type Updates<'a> = State<'a, Arc<Updater>>;
@@ -94,6 +94,13 @@ async fn record_set(app: AppHandle, r: Records<'_>, on: bool) -> Result<(), Stri
     .await?;
     show_tray(&app, on);
     Ok(())
+}
+
+/// How sure each hour is at the place on screen, worked out here from every source. Works with recording off too.
+#[tauri::command]
+async fn confidence(r: Records<'_>, lat: f64, lon: f64, weights: Vec<Weight>) -> Result<Confidence, String> {
+    let r = r.inner().clone();
+    away(move || r.confidence(lat, lon, &weights, now_s())).await
 }
 
 fn now_s() -> i64 {
@@ -205,7 +212,7 @@ fn main() {
         }))
         .invoke_handler(tauri::generate_handler![
             update_view, update_seen, update_auto, update_look, update_fetch, update_cancel, update_restart,
-            record_view, record_sign_in, record_set
+            record_view, record_sign_in, record_set, confidence
         ])
         // While it records, closing the window leaves the app running.
         .on_window_event(|window, e| {

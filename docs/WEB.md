@@ -29,6 +29,7 @@ sun's height, worked out in the page from the place's position, and the rest fro
 
 Hour by hour (`hours.js`) shows the same hours. How sure each value is comes from `agree` in `sources.blend`: `[lowest, highest, level]`
 for `temp`, `rain`, `wind` and `cloud`, worked out by `Agreement` in `core`. It is there for places whose sources are saved, from 1.20 on.
+The Windows app works out the same itself instead (see [WINDOWS.md](WINDOWS.md)).
 Like the rest of the blend, its rain is for the hour that ends at `t`; the page lines it up with `hourly`, where rain is for the hour that starts.
 
 No build step: the page is plain HTML, CSS and JavaScript modules.

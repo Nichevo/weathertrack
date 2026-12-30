@@ -277,6 +277,12 @@ async function update(page) {
     await page.screenshot({ path: path.join(shots, 'recording.png') });
   });
 
+  await check('works out how sure each hour is, on this PC', async () => {
+    const got = await page.evaluate(async () => (await import('./js/desktop.js')).confidence({ lat: -11, lon: 170 }));
+    assert.equal(got.trouble, null);
+    assert.ok(got.sources > 9, String(got.sources)); // the answers' own times are fixed, so there may be no hours from now on
+  });
+
   await check('closing the window leaves it recording, and opening it again shows the window', async () => {
     const before = pids();
     assert.equal(windowShown(), true);

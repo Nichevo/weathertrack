@@ -313,3 +313,63 @@ fn writes_only_to_its_own_folder_and_keeps_the_sign_in_off_the_disk() {
     let state = std::fs::read_to_string(dir.path().join("state.json")).unwrap();
     assert!(!state.contains("r&1"));
 }
+
+#[test]
+fn works_out_how_sure_each_hour_is_without_the_phone_or_dropbox() {
+    let (w, hosts) = world();
+    let dir = tempfile::tempdir().unwrap();
+    // Not signed in and not recording: only the weather services are needed.
+    let r = Recorder::open("1.0.0", dir.path(), hosts);
+    let c = r.confidence(-11.0, 170.0, &[], T0).unwrap();
+    assert_eq!((c.at, c.trouble), (T0, None));
+    assert_eq!(asked(&w).len(), 1 + 1 + 3 + 1);
+    // main, the models in the answer, 3 ensembles and MET Norway
+    assert!(c.sources > 9, "{}", c.sources);
+    assert!(c.hours[0].t > T0 - H && c.hours[0].agree.contains_key("temp"));
+    assert!(!dir.path().join("source_hour").exists(), "nothing is recorded by looking");
+
+    // Asking again fetches only what is due: the forecast and the models by the hour, the rest every 3.
+    r.confidence(-11.0, 170.0, &[], T0 + 600).unwrap();
+    assert_eq!(asked(&w).len(), 0);
+    r.confidence(-11.0, 170.0, &[], T0 + H).unwrap();
+    assert_eq!(asked(&w).len(), 2);
+    r.confidence(-12.0, 170.0, &[], T0 + H).unwrap();
+    assert_eq!(asked(&w).len(), 6, "another place is asked for itself");
+}
+
+#[test]
+fn how_sure_carries_on_when_a_service_has_trouble() {
+    let (w, hosts) = world();
+    let dir = tempfile::tempdir().unwrap();
+    let r = Recorder::open("1.0.0", dir.path(), hosts);
+    let all = r.confidence(-11.0, 170.0, &[], T0).unwrap().sources;
+    asked(&w);
+    w.lock().unwrap().broken.insert("forecast", 502);
+    let c = r.confidence(-11.0, 170.0, &[], T0 + H).unwrap();
+    assert!(c.trouble.unwrap().contains("Open-Meteo answered with an error (502)"));
+    assert_eq!((c.sources, c.at), (all, T0), "the answers from before still count");
+    // It is left alone for a few minutes, and then asked again.
+    w.lock().unwrap().broken.clear();
+    r.confidence(-11.0, 170.0, &[], T0 + H + 60).unwrap();
+    assert_eq!(asked(&w).len(), 0);
+    let c = r.confidence(-11.0, 170.0, &[], T0 + H + 300).unwrap();
+    assert_eq!((c.trouble, asked(&w).len()), (None, 2));
+    // Nothing answers for a long time: then there is nothing to say.
+    for s in ["forecast", "ensemble", "metno"] {
+        w.lock().unwrap().broken.insert(s, 503);
+    }
+    let c = r.confidence(-11.0, 170.0, &[], T0 + 20 * H).unwrap();
+    assert!(c.hours.is_empty() && c.sources == 0 && c.trouble.is_some());
+}
+
+#[test]
+fn how_sure_uses_what_was_just_recorded() {
+    let (w, hosts) = world();
+    let dir = tempfile::tempdir().unwrap();
+    let r = recorder(dir.path(), &hosts);
+    r.set_on(true, T0).unwrap();
+    r.run(T0);
+    asked(&w);
+    assert!(r.confidence(-12.0, 170.0, &[], T0 + 60).unwrap().sources > 9);
+    assert_eq!(asked(&w).len(), 0);
+}

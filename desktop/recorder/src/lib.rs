@@ -11,7 +11,11 @@
 //!
 //! Rows are first added to files on this PC, so nothing is lost while Dropbox can't be reached.
 //! One PC records at a time: turning it on somewhere else takes over, and this one then stops.
+//!
+//! Apart from that, and also with recording off, it works out how sure each hour is for the place on
+//! screen ([`Recorder::confidence`]), from every source asked from here. Nothing of that is saved.
 
+pub mod confidence;
 mod net;
 mod time;
 pub mod weather;
@@ -28,7 +32,8 @@ use sha2::{Digest, Sha256};
 
 pub use net::{Hosts, SignIn};
 use net::{get_json, gunzip, gzip, Dropbox, Trouble};
-use weather::{Table, FORECAST_DAY, FORECAST_HOUR, SOURCE_HOUR, TABLES};
+use confidence::{Hour, Weight};
+use weather::{SourceHour, Table, FORECAST_DAY, FORECAST_HOUR, SOURCE_HOUR, TABLES};
 
 const ROOT: &str = "/pc";
 const HOUR: i64 = 3600;
@@ -39,6 +44,10 @@ const RETRY_S: i64 = 10 * 60;
 const SLACK_S: i64 = 5 * 60;
 /// Days a file stays on this PC after it is safely in Dropbox.
 const KEEP_LOCAL_DAYS: i64 = 3;
+/// How long the page's questions leave a source alone that just gave trouble.
+const ASK_AGAIN_S: i64 = 5 * 60;
+/// A source's last answer still counts this long while newer ones fail.
+const TOO_OLD_S: i64 = 12 * HOUR;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Place {
@@ -101,6 +110,25 @@ pub struct View {
     pub bytes: u64,
 }
 
+/// Every source for one place, for the page.
+#[derive(Clone, Debug, Serialize)]
+pub struct Confidence {
+    pub hours: Vec<Hour>,
+    /// How many sources are in it, and when the oldest of their answers was fetched.
+    pub sources: usize,
+    pub at: i64,
+    pub trouble: Option<String>,
+}
+
+/// A source's last answer for one spot.
+#[derive(Default)]
+struct Answer {
+    at: i64,
+    tried_at: i64,
+    trouble: Option<String>,
+    hours: Vec<SourceHour>,
+}
+
 struct State {
     saved: Saved,
     sign_in: Option<SignIn>,
@@ -114,6 +142,33 @@ pub struct Recorder {
     state: Mutex<State>,
     /// Held for a whole round, so two can't run at once.
     round: Mutex<()>,
+    /// The latest answers by spot and source, from rounds and from the page's questions. In memory only.
+    latest: Mutex<BTreeMap<(String, String), Answer>>,
+    /// Held while the page's question is answered, so asking twice doesn't fetch twice.
+    asking: Mutex<()>,
+}
+
+/// Every source and how often it is fetched. MET Norway asks for no more than this.
+fn every_source() -> Vec<(String, i64)> {
+    let ensembles = weather::ENSEMBLES.iter().map(|e| (format!("ens_{e}"), 3 * HOUR));
+    [(weather::MAIN.into(), HOUR), ("models".into(), HOUR)].into_iter().chain(ensembles).chain([(weather::METNO.into(), 3 * HOUR + SLACK_S)]).collect()
+}
+
+fn spot(lat: f64, lon: f64) -> String {
+    format!("{lat:.4},{lon:.4}")
+}
+
+/// Asks a weather service. If it refuses the question (400), asks the `fallback`.
+fn ask(client: &Client, service: &str, url: String, fallback: Option<String>) -> Result<Value, String> {
+    let mut r = get_json(client, &url);
+    if let (Err(Some(400)), Some(f)) = (&r, fallback) {
+        r = get_json(client, &f);
+    }
+    r.map_err(|status| match status {
+        Some(429) => format!("{service} is limiting requests for now."),
+        Some(n) => format!("{service} answered with an error ({n})."),
+        None => format!("Couldn't reach {service}."),
+    })
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -128,7 +183,7 @@ impl Recorder {
             // Only has to differ from the other PCs'; it says nothing about this one.
             saved.id = hex(format!("{now} {} {:p}", std::process::id(), &saved).as_bytes());
         }
-        Recorder { version: version.into(), dir: dir.into(), hosts, state: Mutex::new(State { saved, sign_in: None, working: false }), round: Mutex::new(()) }
+        Recorder { version: version.into(), dir: dir.into(), hosts, state: Mutex::new(State { saved, sign_in: None, working: false }), round: Mutex::new(()), latest: Mutex::default(), asking: Mutex::new(()) }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -357,28 +412,11 @@ impl Recorder {
             let last = fetched.get(&format!("{}/{what}", p.id)).copied().unwrap_or(0);
             last > now || now - last >= every - SLACK_S
         };
-        let mut get = |service: &str, url: String, fallback: Option<String>| -> Option<Value> {
-            let mut r = get_json(client, &url);
-            if let (Err(Some(400)), Some(f)) = (&r, fallback) {
-                r = get_json(client, &f);
-            }
-            match r {
-                Ok(v) => Some(v),
-                Err(status) => {
-                    trouble.push(match status {
-                        Some(429) => format!("{service} is limiting requests for now."),
-                        Some(n) => format!("{service} answered with an error ({n})."),
-                        None => format!("Couldn't reach {service}."),
-                    });
-                    None
-                }
-            }
-        };
-        let h = &self.hosts;
         let (lat, lon) = (p.lat, p.lon);
 
         if due("forecast", HOUR) {
-            let got = get("Open-Meteo", h.forecast.clone() + &weather::forecast_path(lat, lon), None);
+            let got = ask(client, "Open-Meteo", self.hosts.forecast.clone() + &weather::forecast_path(lat, lon), None);
+            let got = got.map_err(|e| trouble.push(e)).ok();
             if let Some(f) = got.and_then(|v| weather::parse_forecast(&v, p.id, now)) {
                 self.add(&FORECAST_HOUR, p.id, now, &f.hours)?;
                 self.add(&FORECAST_DAY, p.id, now, &f.days)?;
@@ -386,34 +424,106 @@ impl Recorder {
                     self.add(&SOURCE_HOUR, p.id, now, &weather::source_rows(&f.main, p.id, now))?;
                 }
                 self.fetched(p, "forecast", now)?;
+                self.keep(lat, lon, weather::MAIN, now, Ok(f.main));
             }
         }
         if !p.sources {
             return Ok(());
         }
-        let mut found = vec![];
-        if due("models", HOUR) {
-            let url = |safe| h.forecast.clone() + &weather::models_path(lat, lon, safe);
-            found.push(("models".to_string(), get("Open-Meteo", url(false), Some(url(true))).map(|v| weather::parse_models(&v))));
-        }
-        for e in weather::ENSEMBLES {
-            let what = format!("ens_{e}");
-            if due(&what, 3 * HOUR) {
-                let url = |safe| h.ensemble.clone() + &weather::ensemble_path(lat, lon, e, safe);
-                found.push((what, get("Open-Meteo's ensembles", url(false), Some(url(true))).map(|v| weather::parse_ensemble(&v, e))));
+        for (what, every) in every_source().into_iter().filter(|(what, _)| what != weather::MAIN) {
+            if !due(&what, every) {
+                continue;
             }
-        }
-        // MET Norway asks for no more than this.
-        if due(weather::METNO, 3 * HOUR + SLACK_S) {
-            found.push((weather::METNO.into(), get("MET Norway", h.metno.clone() + &weather::metno_path(lat, lon), None).map(|v| weather::parse_metno(&v))));
-        }
-        for (what, hours) in found {
-            if let Some(hours) = hours {
-                self.add(&SOURCE_HOUR, p.id, now, &weather::source_rows(&hours, p.id, now))?;
-                self.fetched(p, &what, now)?;
+            match self.source(client, &what, lat, lon) {
+                Ok(hours) => {
+                    self.add(&SOURCE_HOUR, p.id, now, &weather::source_rows(&hours, p.id, now))?;
+                    self.fetched(p, &what, now)?;
+                    self.keep(lat, lon, &what, now, Ok(hours));
+                }
+                Err(e) => trouble.push(e),
             }
         }
         Ok(())
+    }
+
+    /// One of [`every_source`] for a spot: what it says now.
+    fn source(&self, client: &Client, what: &str, lat: f64, lon: f64) -> Result<Vec<SourceHour>, String> {
+        let h = &self.hosts;
+        match what {
+            weather::MAIN => {
+                let v = ask(client, "Open-Meteo", h.forecast.clone() + &weather::forecast_path(lat, lon), None)?;
+                Ok(weather::parse_forecast(&v, 0, 0).map(|f| f.main).unwrap_or_default())
+            }
+            "models" => {
+                let url = |safe| h.forecast.clone() + &weather::models_path(lat, lon, safe);
+                Ok(weather::parse_models(&ask(client, "Open-Meteo", url(false), Some(url(true)))?))
+            }
+            weather::METNO => Ok(weather::parse_metno(&ask(client, "MET Norway", h.metno.clone() + &weather::metno_path(lat, lon), None)?)),
+            _ => {
+                let e = what.trim_start_matches("ens_");
+                let url = |safe| h.ensemble.clone() + &weather::ensemble_path(lat, lon, e, safe);
+                Ok(weather::parse_ensemble(&ask(client, "Open-Meteo's ensembles", url(false), Some(url(true)))?, e))
+            }
+        }
+    }
+
+    // ---- How sure each hour is ----
+
+    fn answers(&self) -> MutexGuard<'_, BTreeMap<(String, String), Answer>> {
+        self.latest.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Notes a source's answer, or that it gave none: then the one before stays.
+    fn keep(&self, lat: f64, lon: f64, what: &str, now: i64, got: Result<Vec<SourceHour>, String>) {
+        let mut all = self.answers();
+        all.retain(|_, a| (0..=TOO_OLD_S).contains(&(now - a.tried_at)));
+        let a = all.entry((spot(lat, lon), what.into())).or_default();
+        a.tried_at = now;
+        match got {
+            Ok(hours) => *a = Answer { at: now, tried_at: now, trouble: None, hours },
+            Err(e) => a.trouble = Some(e),
+        }
+    }
+
+    /// How sure each of the next hours is at a place, from every source. Only fetches what is due, so it
+    /// can be asked often. `weights` are the phone's for this place, or empty.
+    pub fn confidence(&self, lat: f64, lon: f64, weights: &[Weight], now: i64) -> Result<Confidence, String> {
+        let _asking = self.asking.lock().unwrap_or_else(|e| e.into_inner());
+        let here = spot(lat, lon);
+        let due: Vec<String> = {
+            let all = self.answers();
+            every_source().into_iter().filter(|(what, every)| {
+                let Some(a) = all.get(&(here.clone(), what.clone())) else { return true };
+                let wait = if a.trouble.is_some() { ASK_AGAIN_S } else { every - SLACK_S };
+                // A time in the future means the clock was changed.
+                !(a.tried_at..a.tried_at + wait).contains(&now)
+            }).map(|(what, _)| what).collect()
+        };
+        if !due.is_empty() {
+            let client = self.hosts.client(&self.version)?;
+            // All at once: someone is waiting for this.
+            let got: Vec<_> = std::thread::scope(|s| {
+                let asked: Vec<_> = due.iter().map(|what| s.spawn(|| self.source(&client, what, lat, lon))).collect();
+                asked.into_iter().map(|t| t.join().unwrap_or_else(|_| Err("A source's answer couldn't be read.".into()))).collect()
+            });
+            for (what, got) in due.iter().zip(got) {
+                self.keep(lat, lon, what, now, got);
+            }
+        }
+        let all = self.answers();
+        let mine: Vec<&Answer> = all.iter().filter(|((at, _), _)| *at == here).map(|(_, a)| a).collect();
+        let mut trouble: Vec<&str> = mine.iter().filter_map(|a| a.trouble.as_deref()).collect();
+        trouble.sort();
+        trouble.dedup();
+        let used: Vec<&Answer> = mine.iter().copied().filter(|a| !a.hours.is_empty() && now - a.at <= TOO_OLD_S).collect();
+        let latest: Vec<SourceHour> = used.iter().flat_map(|a| a.hours.iter().cloned()).collect();
+        let names: std::collections::BTreeSet<&str> = latest.iter().map(|h| h.source.as_str()).collect();
+        Ok(Confidence {
+            hours: confidence::hours(&latest, weights, now),
+            sources: names.len(),
+            at: used.iter().map(|a| a.at).min().unwrap_or(0),
+            trouble: (!trouble.is_empty()).then(|| trouble.join(" ")),
+        })
     }
 
     fn fetched(&self, p: &Place, what: &str, now: i64) -> Result<(), String> {

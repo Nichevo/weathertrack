@@ -336,6 +336,47 @@ const hasSignIn = (page) => page.evaluate(() => !!localStorage.getItem('wt.refre
     await today();
   });
 
+  await check('the Windows app works out how sure each value is by itself', async () => {
+    phone.agree = false; // nothing from the phone to go by
+    const app = await context.newPage();
+    app.on('pageerror', (e) => problems.push(e.message));
+    const blend = Array.from({ length: 49 }, (_, i) => ({ t: hour0 + i * H, temp: 15.2, chance: 10, chanceLow: 5, chanceHigh: 20, n: 13, wind: 11, cloud: 35,
+      agree: { temp: [14, 17, 3], rain: [5, 20, 4], wind: [2, 30, 1], cloud: [20, 60, 2] } }));
+    // Stands in for the app's own side: the first answer waits for the test, and the second has trouble.
+    await app.addInitScript((hours) => {
+      window.asked = [];
+      const update = { version: '1.0.0', newer: [], brought: [], phase: 'idle' };
+      window.__TAURI__ = { core: { invoke: async (what, args) => {
+        if (what !== 'confidence') return what === 'update_view' ? update : null;
+        window.asked.push(args);
+        if (window.asked.length > 1) return { hours: [], sources: 0, at: 0, trouble: "Couldn't reach Open-Meteo." };
+        await new Promise((ok) => { window.answer = ok; });
+        return { hours, sources: 13, at: hours[0].t, trouble: null };
+      } } };
+    }, blend);
+    await app.goto(url);
+    const box = app.locator('#hours');
+    await box.locator('text=Working out how sure').waitFor();
+    assert.equal(await box.locator('.sure').count(), 0);
+    await box.locator('.hours-pick').nth(5).click();
+    await app.evaluate(() => window.answer());
+    await box.locator('text=Worked out on this PC from 13 sources').waitFor();
+    assert.equal(await box.locator('.sure').count(), 48 * 4);
+    // The hour that was open stays open, and keeps the keyboard.
+    assert.equal(await box.locator('.hours-pick').nth(5).getAttribute('aria-pressed'), 'true');
+    assert.equal(await box.locator('.hours-pick').nth(5).evaluate((b) => b === document.activeElement), true);
+    assert.ok((await box.locator('.hours-details').innerText()).includes('Sources 14° to 17°, blend 15°'));
+    assert.equal(await app.locator('#blend tr').count(), 13);
+    assert.deepEqual(await app.evaluate(() => window.asked), [{ lat: 0, lon: 0, weights: [] }]);
+    await shot(app, 'hours-app', box);
+    // When this PC can't, the phone's scores show, and it says so.
+    phone.agree = true;
+    await app.click('#refresh');
+    await box.locator('text=These scores are from the phone').waitFor();
+    assert.ok((await box.innerText()).includes("Couldn't reach Open-Meteo.") && (await box.locator('.sure').count()) > 0);
+    await app.close();
+  });
+
   await check('a phone on an older version still shows Today, without those cards', async () => {
     phone.extras = false;
     await page.reload();
