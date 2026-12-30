@@ -3,7 +3,8 @@ import { esc, temp, pct, mm, kmh, time, dayTime, dateLabel, today as todayAt, ag
 import { draw, base, legend } from '../charts.js';
 import { placePicker } from '../app.js';
 import { dayBarKey, drawDayBar, hasDayBar } from '../daybar.js';
-import { drawHours, hasHours, hoursCard } from '../hours.js';
+import { drawHours, redrawHours, hasHours, hoursCard } from '../hours.js';
+import { inApp, confidence } from '../desktop.js';
 import { explainChips, wireExplain, comfortCard, drawComfort } from '../explain.js';
 
 const LEVEL = { YES: 'yes', MAYBE: 'maybe', NO: 'no' };
@@ -20,7 +21,7 @@ export function ratingBadge(r) {
   return `<span class="badge ${cls}">${icon} ${label}</span>`;
 }
 
-export async function render(el, { now, place: p }) {
+export async function render(el, { now, place: p, isCurrent }) {
   const zone = p.timezone;
   const nowS = Date.now() / 1000;
   const fetched = p.fetchedAt ? `Forecast fetched by the phone ${ago(p.fetchedAt)}, at ${time(p.fetchedAt / 1000, zone)}` : 'No forecast stored yet';
@@ -94,7 +95,7 @@ export async function render(el, { now, place: p }) {
 
   drawDayBar(el.querySelector('#dayBar'), p);
   hourCharts(p, zone, nowS);
-  drawHours(el.querySelector('#hours'), p);
+  drawHours(el.querySelector('#hours'), inApp ? { ...p, pc: 'working' } : p);
   wireExplain(el, now, p);
   drawComfort(el, p);
   el.querySelector('#sure').innerHTML = sureCard(p, zone);
@@ -103,6 +104,23 @@ export async function render(el, { now, place: p }) {
   el.querySelector('#days').innerHTML = daysTable(p);
   el.querySelector('#blend').innerHTML = blendCard(p, zone);
   radar(el.querySelector('#radar'), p);
+  if (inApp && hasHours(p)) sureHere(el, p, zone, isCurrent);
+}
+
+let sureTimer = 0;
+/** The Windows app: how sure each hour is, worked out on this PC, and again every few minutes while the page is open. */
+async function sureHere(el, p, zone, isCurrent) {
+  clearTimeout(sureTimer);
+  if (document.visibilityState === 'visible') {
+    const pc = await confidence(p).catch((e) => ({ hours: [], trouble: String(e?.message || e) }));
+    if (!isCurrent()) return;
+    // The scores and the blend come from the same sources, so the two cards never disagree.
+    const shown = { ...p, pc, sources: pc.hours.length ? { ...p.sources, blend: pc.hours } : p.sources };
+    redrawHours(el.querySelector('#hours'), shown);
+    el.querySelector('#blend').innerHTML = blendCard(shown, zone);
+  }
+  clearTimeout(sureTimer);
+  sureTimer = setTimeout(() => { if (isCurrent()) sureHere(el, p, zone, isCurrent); }, 5 * 60_000);
 }
 
 function hourCharts(p, zone, nowS) {

@@ -42,6 +42,18 @@ fetches that place every 6 hours only and leaves its sources to the PC. Older th
 Opening a place brings in up to 62 days of the PC's record (2 on mobile data); places with "All sources" on are brought in every
 6 hours on Wi-Fi. These rows aren't sent back to `/web`.
 
+## How sure each hour is
+In Hour by hour, the app works out How sure itself (`desktop/recorder/src/confidence.rs`), with recording on or off.
+
+- For the place on screen it asks every source directly: the main forecast and the models at most once an hour, the ensembles and
+  MET Norway every 3 hours. What a recording round just fetched is used too. Answers are kept in memory only, and nothing of this is recorded.
+- The sums are the phone's (`Sources.blend`, `Agreement`); `tests/data/confidence.json` holds both sides to the same result.
+- The weights come from the phone (`sources.weights` in now.json), as they need its record of what happened. They change slowly.
+  The phone also has weights by how far ahead an hour is, which it doesn't send, so a score can now and then differ by one from the phone's.
+  A place without weights counts every source the same.
+- The hours themselves (temperature, rain and so on) are still the phone's forecast from now.json.
+- If a source fails, its last answer counts for up to 12 hours. If there are none at all, the phone's scores show.
+
 ## One repository, two apps
 A merge to `main` makes one release, `v<release line>.<build number>`, for both apps:
 

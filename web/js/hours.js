@@ -1,7 +1,8 @@
 // The next 48 hours, hour by hour, with how sure each value is. The hours are the main forecast in
-// now.json. How sure comes from how closely the forecast sources agree, worked out on the phone (core
-// Agreement) for the selected place and places with "All sources" on; other places show the hours alone.
-import { esc, temp, pct, mm, kmh, hour, dayTime } from './format.js';
+// now.json. How sure comes from how closely the forecast sources agree. The Windows app works that out itself
+// for whichever place is open (desktop/recorder, `p.pc`). On the web it is the phone's (core Agreement), for the
+// selected place and places with "All sources" on; other places show the hours alone.
+import { esc, temp, pct, mm, kmh, hour, time, dayTime } from './format.js';
 import { WORDS, clock, icon, sunHeight } from './daybar.js';
 
 const HOURS = 48;
@@ -96,7 +97,21 @@ function chart(p, hs, cw, scored) {
     ${bands.join('')}<path class="temp-line" d="M${hs.map((h, i) => `${x(i)},${y(h.temp)}`).join('L')}"/>${columns.join('')}</svg>`;
 }
 
-/** Draws [p]'s hours into [el]. */
+/** Where the scores come from. `p.pc` is only there in the Windows app: 'working', or what it worked out. */
+function sureNote(p, scored) {
+  const means = 'How sure is how closely the forecast sources agree: 4 when they nearly all say the same, 1 when they are far apart.';
+  const { pc } = p;
+  if (pc === 'working') return `${scored ? means : ''} Working out how sure each value is on this PC…`;
+  if (pc?.hours?.length) {
+    return `${means} Worked out on this PC from ${pc.sources} sources, fetched since ${time(pc.at, p.timezone)}.
+      ${p.sources?.weights?.length ? 'Sources with a better record here count for more.' : 'The phone keeps no record of the sources here, so they all count the same.'}
+      ${pc.trouble ? esc(pc.trouble) : ''}`;
+  }
+  if (pc) return `${scored ? `${means} These scores are from the phone. ` : ''}This PC couldn't work them out just now. ${esc(pc.trouble || '')}`;
+  return scored ? means : 'How sure each value is shows for the place selected on the phone and places with All sources on, once the phone has version 1.20.';
+}
+
+/** Draws [p]'s hours into [el], which must be new or empty. */
 export function drawHours(el, p) {
   if (!el) return;
   const hs = hoursOf(p, Date.now() / 1000);
@@ -131,8 +146,7 @@ export function drawHours(el, p) {
       </div>
       <div class="hours-details" aria-live="polite"></div>
       <p class="small muted" style="margin:10px 0 0">Choose an hour for its details, and scroll right for the second day. Shaded hours are night.
-        ${scored ? 'How sure is how closely the forecast sources agree: 4 when they nearly all say the same, 1 when they are far apart.'
-        : 'How sure each value is shows for the place selected on the phone and places with All sources on, once the phone has version 1.20.'}</p>`;
+        ${sureNote(p, scored)}</p>`;
     const scroll = el.querySelector('.hours-scroll');
     scroll.scrollLeft = kept.scroll;
     scroll.addEventListener('scroll', () => { kept.scroll = scroll.scrollLeft; }, { passive: true });
@@ -154,4 +168,13 @@ export function drawHours(el, p) {
     else if (el.clientWidth !== width) render();
   });
   ro.observe(el);
+}
+
+/** Draws [p]'s hours again where [el] was, keeping the chosen hour, the scroll and the keyboard focus. */
+export function redrawHours(el, p) {
+  const focused = el.contains(document.activeElement);
+  const fresh = el.cloneNode(false);
+  el.replaceWith(fresh);
+  drawHours(fresh, p);
+  if (focused) fresh.querySelector('.hours-pick[aria-pressed=true]')?.focus({ preventScroll: true });
 }

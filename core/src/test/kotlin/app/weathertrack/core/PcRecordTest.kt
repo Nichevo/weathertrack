@@ -3,7 +3,15 @@ package app.weathertrack.core
 import app.weathertrack.core.openmeteo.OpenMeteoParser
 import app.weathertrack.core.pc.PcRecord
 import app.weathertrack.core.sources.SourceHour
+import app.weathertrack.core.sources.SourceWeight
 import app.weathertrack.core.sources.Sources
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -71,6 +79,39 @@ class PcRecordTest {
             fun same(a: Double?, b: Double?) { if (a == null || b == null) assertEquals(at, a, b) else assertEquals(at, a, b, 1e-9) }
             same(m.temperature, t.temperature); same(m.precipitation, t.precipitation); same(m.rainChance, t.rainChance)
             same(m.windSpeed, t.windSpeed); same(m.cloudCover, t.cloudCover)
+        }
+    }
+
+    /** The Windows app works out how sure each hour is itself (confidence.rs), with the phone's weights. */
+    @Test fun thePcIsAsSureAsThePhone() {
+        val main = OpenMeteoParser.parseForecast(text("forecast.json")).hourly.map {
+            SourceHour(Sources.MAIN.id, it.time, it.temperature, it.precipitation, it.precipitationProbability, it.windSpeed, it.cloudCover)
+        }
+        val latest = main + Sources.parseModels(text("models.json"), Sources.MODELS) + Sources.parseEnsemble(text("ensemble.json"), Sources.ENSEMBLES[1]) +
+            Sources.parseMetno(text("metno.json"))
+        val pc = Json.parseToJsonElement(text("confidence.json")).jsonObject
+        fun JsonObject.d(key: String) = getValue(key).jsonPrimitive.double
+        val weights = pc.getValue("weights").jsonArray.map { it.jsonObject }.map { w ->
+            SourceWeight(w.getValue("source").jsonPrimitive.content, w.d("temp"), w.d("rain"), w.d("wind"), w.d("cloud"))
+        }
+        val theirs = pc.getValue("hours").jsonArray.map { it.jsonObject }
+        val mine = Sources.blend(latest, weights, issued - 3600, hours = 50)
+        assertEquals(mine.map { it.time }, theirs.map { it.getValue("t").jsonPrimitive.content.toLong() })
+        assertTrue(mine.size > 40)
+        mine.zip(theirs).forEach { (m, t) ->
+            val at = m.time.toString()
+            assertEquals(at, m.sources, t.getValue("n").jsonPrimitive.int)
+            mapOf("temp" to m.temperature, "chance" to m.rainChance, "chanceLow" to m.chanceLow, "chanceHigh" to m.chanceHigh,
+                "wind" to m.windSpeed, "cloud" to m.cloudCover).forEach { (key, v) -> if (v != null) assertEquals("$at $key", v, t.d(key), 0.00501) }
+            val agree = t.getValue("agree").jsonObject
+            val levels = mapOf("temp" to m.tempAgreement, "rain" to m.rainAgreement, "wind" to m.windAgreement, "cloud" to m.cloudAgreement)
+            assertEquals(at, levels.filterValues { it != null }.keys, agree.keys)
+            levels.forEach { (key, a) ->
+                val (low, high, level) = (agree[key] ?: return@forEach).jsonArray.map { it.jsonPrimitive.double }
+                assertEquals("$at $key", a!!.level, level.toInt())
+                assertEquals("$at $key", a.low, low, 0.0501)
+                assertEquals("$at $key", a.high, high, 0.0501)
+            }
         }
     }
 
