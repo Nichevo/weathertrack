@@ -69,6 +69,13 @@ const server = http.createServer((req, res) => {
 
 // ---- The stand-in for Dropbox and the weather services, for recording ----
 const answers = path.join(__dirname, '../../desktop/recorder/tests/data');
+// The saved answers were fetched at this time. The app leaves out hours that have passed, so they are moved on by
+// whole days to be a forecast from today.
+const FETCHED_S = 1798412656;
+const moved = Math.floor((Date.now() / 1000 - FETCHED_S) / 86400) * 86400;
+const answer = (name) => fs.readFileSync(path.join(answers, `${name}.json`), 'utf8')
+  .replace(/\b1[78]\d{8}\b/g, (t) => Number(t) + moved)
+  .replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/g, (t) => new Date(Date.parse(t) + moved * 1000).toISOString().replace('.000', ''));
 const place = (id) => ({ id, name: `Place ${id}`, lat: -10 - id, lon: 170, savesSources: id === 2 });
 const world = { '/web/now.json': Buffer.from(JSON.stringify({ selectedPlaceId: 1, places: [place(1), place(2)] })) };
 const records = http.createServer((req, res) => {
@@ -82,7 +89,7 @@ const records = http.createServer((req, res) => {
       return world[file] ? res.end(world[file]) : res.writeHead(409).end('{"error_summary":"path/not_found/"}');
     }
     const name = { ensemble: 'ensemble', metno: 'metno' }[service] || (req.url.includes('&models=') ? 'models' : 'forecast');
-    return res.end(fs.readFileSync(path.join(answers, `${name}.json`)));
+    return res.end(answer(name));
   });
 });
 const pcStatus = () => JSON.parse(world['/pc/status.json'] || '{}');
@@ -280,7 +287,8 @@ async function update(page) {
   await check('works out how sure each hour is, on this PC', async () => {
     const got = await page.evaluate(async () => (await import('./js/desktop.js')).confidence({ lat: -11, lon: 170 }));
     assert.equal(got.trouble, null);
-    assert.ok(got.sources > 9, String(got.sources)); // the answers' own times are fixed, so there may be no hours from now on
+    assert.ok(got.sources > 9, String(got.sources));
+    assert.ok(got.hours.length > 12, String(got.hours.length));
   });
 
   await check('closing the window leaves it recording, and opening it again shows the window', async () => {
