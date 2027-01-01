@@ -160,6 +160,8 @@ interface ObservedDayDao {
     fun count(): Flow<Int>
 }
 
+data class DayHumidityRow(val date: String, val humidity: Double)
+
 @Dao
 interface ClimateDayDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -173,6 +175,9 @@ interface ClimateDayDao {
 
     @Query("SELECT * FROM climate_day WHERE place_id = :placeId ORDER BY date")
     suspend fun all(placeId: Long): List<ClimateDayEntity>
+
+    @Query("SELECT date, relative_humidity_mean AS humidity FROM climate_day WHERE place_id = :placeId AND relative_humidity_mean IS NOT NULL")
+    suspend fun humidity(placeId: Long): List<DayHumidityRow>
 
     @Query("SELECT COUNT(*) AS day_count, MIN(`date`) AS first_date, MAX(`date`) AS last_date FROM climate_day WHERE place_id = :placeId")
     fun observeRange(placeId: Long): Flow<ObservedRange>

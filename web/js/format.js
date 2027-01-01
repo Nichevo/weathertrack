@@ -26,6 +26,8 @@ export function dateLabel(iso, opts = { weekday: 'short', day: 'numeric', month:
   const [y, m, d] = iso.split('-').map(Number);
   return new Intl.DateTimeFormat('en-NZ', { timeZone: 'UTC', ...opts }).format(Date.UTC(y, m - 1, d || 1));
 }
+/** The hour under way at a place, or the next one stored. */
+export const hourNow = (p, nowS = Date.now() / 1000) => (p.hourly || []).find((h) => h.t + 3600 > nowS);
 /** Today's date (yyyy-mm-dd) at the place. */
 export function today(zone) {
   const p = Object.fromEntries(fmt(zone, { year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(Date.now()).map((x) => [x.type, x.value]));

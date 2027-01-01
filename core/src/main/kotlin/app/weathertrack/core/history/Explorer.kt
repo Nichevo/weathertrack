@@ -21,7 +21,8 @@ enum class ExploreMeasure(
     LOW("Low", "°", false, "Nights ≤ 2°", { it <= 2.0 }, "mildest", "coldest"),
     RAIN("Rain", "mm", true, "Rain days", { it >= HistoryStats.RAINY_DAY_MM }, "wettest", "driest"),
     SUN("Sun", "h", true, "Sunny days (8 h+)", { it >= 8.0 }, "sunniest", "dullest"),
-    GUST("Gusts", "km/h", false, "Days ≥ 60 km/h", { it >= 60.0 }, "windiest", "calmest");
+    GUST("Gusts", "km/h", false, "Days ≥ 60 km/h", { it >= 60.0 }, "windiest", "calmest"),
+    HUMIDITY("Humidity", "%", false, "Days ≥ 85%", { it >= 85.0 }, "most humid", "driest");
 
     fun of(o: DailyObs): Double? = when (this) {
         HIGH -> o.tempMax
@@ -29,6 +30,7 @@ enum class ExploreMeasure(
         RAIN -> o.precipitation
         SUN -> o.sunshineHours
         GUST -> o.gustMax
+        HUMIDITY -> o.humidityMean
     }
 }
 
@@ -255,14 +257,14 @@ object Explorer {
 
     /** Every stored day in the period for the years in the table, all measures. */
     fun rawCsv(obs: List<DailyObs>, view: ExploreView): String = buildString {
-        appendLine("date,temperature_max,temperature_min,precipitation_sum,sunshine_hours,wind_gusts_max")
+        appendLine("date,temperature_max,temperature_min,precipitation_sum,sunshine_hours,wind_gusts_max,relative_humidity_mean")
         val ranges = view.rows.map { it.start to view.span.end(it.start) }
         obs.filter { o -> ranges.any { (a, b) -> !o.date.isBefore(a) && !o.date.isAfter(b) } }
             .sortedBy { it.date }
-            .forEach { o -> appendLine(listOf(o.date, n(o.tempMax), n(o.tempMin), n(o.precipitation), n(o.sunshineHours), n(o.gustMax)).joinToString(",")) }
+            .forEach { o -> appendLine(listOf(o.date, n(o.tempMax), n(o.tempMin), n(o.precipitation), n(o.sunshineHours), n(o.gustMax), n(o.humidityMean)).joinToString(",")) }
     }
 
-    private fun unitKey(m: ExploreMeasure) = when (m.unit) { "°" -> "c"; "km/h" -> "kmh"; else -> m.unit }
+    private fun unitKey(m: ExploreMeasure) = when (m.unit) { "°" -> "c"; "km/h" -> "kmh"; "%" -> "pct"; else -> m.unit }
     private fun n(v: Double?) = v?.let { String.format(Locale.US, "%.2f", it) } ?: ""
 
     private fun quantile(xs: List<Double>, q: Double): Double? {

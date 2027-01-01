@@ -56,7 +56,7 @@ function details(p, h, scored) {
 }
 
 /** What a screen reader says for an hour. */
-const spoken = (p, h) => [dayTime(h.t, p.timezone), WORDS[h.code], temp(h.temp), `rain ${pct(h.chance)}`, `wind ${kmh(h.wind)}`,
+const spoken = (p, h) => [dayTime(h.t, p.timezone), WORDS[h.code], temp(h.temp), `rain ${pct(h.chance)}`, `wind ${kmh(h.wind)}`, h.hum != null && `humidity ${pct(h.hum)}`,
   ...MEASURES.filter(([k]) => h.agree[k]).map(([k, name]) => `${name.toLowerCase()} confidence ${LEVELS[h.agree[k][2]].toLowerCase()}`)].filter(Boolean).join(', ');
 
 function chart(p, hs, cw, scored) {
@@ -86,14 +86,15 @@ function chart(p, hs, cw, scored) {
       <text x="${x(i)}" y="225" class="chance">${pct(h.chance)}</text>
       ${h.dir != null ? `<path class="arrow" transform="translate(${x(i) - 11} 243) rotate(${h.dir + 180})" d="M0,-5L3.5,4L0,2L-3.5,4Z"/>` : ''}
       <text x="${x(i) + (h.dir != null ? 6 : 0)}" y="247">${h.wind != null ? Math.round(h.wind) : '–'}</text>
+      <text x="${x(i)}" y="269">${h.hum != null ? Math.round(h.hum) : '–'}</text>
       ${scored ? MEASURES.map(([k], n) => {
         const a = h.agree[k];
-        return a ? `<rect class="sure s${a[2]}" x="${cw * i + 1}" y="${290 + n * 22}" width="${cw - 2}" height="19" rx="4"/><text x="${x(i)}" y="${304 + n * 22}" class="sure-n s${a[2]}">${a[2]}</text>`
-          : `<text x="${x(i)}" y="${304 + n * 22}" class="none">–</text>`;
+        return a ? `<rect class="sure s${a[2]}" x="${cw * i + 1}" y="${312 + n * 22}" width="${cw - 2}" height="19" rx="4"/><text x="${x(i)}" y="${326 + n * 22}" class="sure-n s${a[2]}">${a[2]}</text>`
+          : `<text x="${x(i)}" y="${326 + n * 22}" class="none">–</text>`;
       }).join('') : ''}`;
   });
-  return `<svg width="${width}" height="${scored ? 380 : 262}" aria-hidden="true">
-    ${hs.map((h, i) => (dark(h) ? `<rect class="night" x="${cw * i}" y="0" width="${cw}" height="258"/>` : '')).join('')}
+  return `<svg width="${width}" height="${scored ? 402 : 284}" aria-hidden="true">
+    ${hs.map((h, i) => (dark(h) ? `<rect class="night" x="${cw * i}" y="0" width="${cw}" height="280"/>` : '')).join('')}
     ${bands.join('')}<path class="temp-line" d="M${hs.map((h, i) => `${x(i)},${y(h.temp)}`).join('L')}"/>${columns.join('')}</svg>`;
 }
 
@@ -139,8 +140,8 @@ export function drawHours(el, p) {
     const cw = Math.max(44, Math.floor((width - LEFT) / 24));
     el.innerHTML = `<div class="hours">
         <div class="hours-names small muted" style="width:${LEFT}px">
-          ${row(100, `Temperature${scored ? '<br><span>shaded: sources</span>' : ''}`)}${row(178, `Rain chance${scored ? '<br><span>line: sources</span>' : ''}`)}${row(233, 'Wind, km/h')}
-          ${scored ? `${row(266, 'How sure, 1 to 4', 'strong')}${MEASURES.map(([, name], n) => row(292 + n * 22, name)).join('')}` : ''}</div>
+          ${row(100, `Temperature${scored ? '<br><span>shaded: sources</span>' : ''}`)}${row(178, `Rain chance${scored ? '<br><span>line: sources</span>' : ''}`)}${row(233, 'Wind, km/h')}${row(255, 'Humidity, %')}
+          ${scored ? `${row(288, 'How sure, 1 to 4', 'strong')}${MEASURES.map(([, name], n) => row(314 + n * 22, name)).join('')}` : ''}</div>
         <div class="hours-scroll"><div class="hours-in" style="width:${cw * hs.length}px">${chart(p, hs, cw, scored)}
           ${hs.map((h, i) => `<button type="button" class="hours-pick" style="left:${cw * i}px;width:${cw}px" aria-label="${esc(spoken(p, h))}"></button>`).join('')}</div></div>
       </div>

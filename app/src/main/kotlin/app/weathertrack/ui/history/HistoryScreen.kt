@@ -211,6 +211,8 @@ private fun PastWeather(s: HistoryState, vm: HistoryViewModel, list: LazyListSta
             val v = s.explore
             if (v == null) {
                 if (!s.syncing) item { Text("No history for this period yet.") }
+            } else if (v.rows.isEmpty()) {
+                item { Text("No ${v.measure.label.lowercase()} stored for this period." + if (v.measure == ExploreMeasure.HUMIDITY) " It starts in 1991 and downloads in the background." else "") }
             } else {
                 item {
                     val spanWord = s.span.label.lowercase()
@@ -470,7 +472,7 @@ private fun ExploreTable(v: ExploreView) {
                 TableRow(
                     r.label, value(r.value, m), r.vsNormal?.let { signed(it, m) } ?: "–", r.count?.toString() ?: "–",
                     Explorer.rankText(r, m) ?: "–", bold = i == 0,
-                    accent = r.vsNormal?.let { d -> if (abs(d) < 1e-9) null else if ((d > 0) == (m == ExploreMeasure.RAIN)) NowColor else TempNowColor },
+                    accent = r.vsNormal?.let { d -> if (abs(d) < 1e-9) null else if ((d > 0) == (m == ExploreMeasure.RAIN || m == ExploreMeasure.HUMIDITY)) NowColor else TempNowColor },
                 )
             }
             v.normal?.let {
@@ -484,6 +486,7 @@ private fun ExploreTable(v: ExploreView) {
                     val word = when (m) {
                         ExploreMeasure.HIGH -> "Hottest day"; ExploreMeasure.LOW -> "Coldest night"; ExploreMeasure.RAIN -> "Wettest day"
                         ExploreMeasure.SUN -> "Sunniest day"; ExploreMeasure.GUST -> "Strongest gust"
+                        ExploreMeasure.HUMIDITY -> "Most humid day"
                     }
                     Text("$word in ${r.label}: ${value(ext, m)} on ${extDate.format(shortDate)}",
                         Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
@@ -569,6 +572,7 @@ private fun value(v: Double?, m: ExploreMeasure): String = v?.let {
         "°" -> String.format(Locale.US, "%.1f°", it)
         "km/h" -> "${it.roundToInt()} km/h"
         "h" -> "${it.roundToInt()} h"
+        "%" -> "${it.roundToInt()}%"
         else -> "${it.roundToInt()} mm"
     }
 } ?: "–"

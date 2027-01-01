@@ -13,6 +13,8 @@ data class DailyObs(
     val sunshineHours: Double? = null,
     /** Strongest gust, km/h. */
     val gustMax: Double? = null,
+    /** Average relative humidity, %. Stored from 1991. */
+    val humidityMean: Double? = null,
 )
 
 /** Summary of one period (for example 1 to 21 November in one year). */

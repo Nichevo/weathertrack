@@ -90,4 +90,21 @@ class ExplorerTest {
         val raw = Explorer.rawCsv(obs, v).lines().filter { it.isNotBlank() }
         assertEquals(1 + 16 + 5 * 30, raw.size)
     }
+
+    @Test fun humidityStartsInItsOwnFirstYear() {
+        // Temperature goes back further than humidity does.
+        val some = obs.map { if (it.date.year >= 1991) it.copy(humidityMean = if (it.date.year == 2026) 88.0 else 80.0) else it }
+        val v = Explorer.view(some, ExploreMeasure.HUMIDITY, ExploreSpan.MONTH, YearMonth.of(2026, 11))
+        val r = v.rows.first()
+        assertEquals(88.0, r.value!!, 1e-9)
+        assertEquals(8.0, r.vsNormal!!, 1e-9)
+        assertEquals(16, r.count)
+        assertEquals("1st most humid", Explorer.rankText(r, ExploreMeasure.HUMIDITY))
+        assertEquals(36, r.rankOf)
+        assertEquals(1990, v.decades.first().decadeStart)
+        assertTrue(Explorer.csv(v).lines()[1].startsWith("year,period_start,days,mean_pct,vs_normal,extreme,extreme_date,days_85"))
+        assertTrue(Explorer.rawCsv(some, v).lines()[1].endsWith(",80.00"))
+        // Before it starts there is nothing to show.
+        assertTrue(Explorer.view(some, ExploreMeasure.HUMIDITY, ExploreSpan.MONTH, YearMonth.of(1986, 11)).rows.isEmpty())
+    }
 }

@@ -1,5 +1,5 @@
 // Places: every saved place side by side, from now.json.
-import { esc, temp, pct, mm, kmh, time, today as todayAt, ago } from '../format.js';
+import { esc, temp, pct, mm, kmh, time, today as todayAt, ago, hourNow } from '../format.js';
 import { draw, base } from '../charts.js';
 import { dayBarKey, drawDayBar, hasDayBar } from '../daybar.js';
 import { setPlace } from '../app.js';
@@ -18,7 +18,7 @@ export async function render(el, { now }) {
         <div class="row spread"><h2 style="margin:0">${esc(p.name)}</h2><span class="muted small">${time(nowS, p.timezone)} local</span></div>
         <div class="muted small">${esc(p.country || '')}${p.fetchedAt ? ` · forecast ${ago(p.fetchedAt)}` : ' · no forecast yet'}</div>
         <div class="hero" style="margin:8px 0"><div class="temp" style="font-size:2.4rem">${temp(p.current?.temp)}</div>
-          <div class="small"><b>${esc(p.current?.text || '')}</b><br>Today ${temp(d0?.max)} / ${temp(d0?.min)} · rain ${mm(d0?.mm)} (${pct(d0?.chance)})<br>Wind ${kmh(p.current?.wind)}, gusts ${kmh(p.current?.gust)}</div></div>
+          <div class="small"><b>${esc(p.current?.text || '')}</b><br>Today ${temp(d0?.max)} / ${temp(d0?.min)} · rain ${mm(d0?.mm)} (${pct(d0?.chance)})<br>Wind ${kmh(p.current?.wind)}, gusts ${kmh(p.current?.gust)}${hourNow(p)?.hum != null ? `<br>Humidity ${pct(hourNow(p).hum)}` : ''}</div></div>
         <div data-daybar="${p.id}" style="margin-bottom:8px"></div>
         <div class="small"><b>Take:</b> ${esc(p.kit?.headline || '–')}</div>
         ${p.rain?.startsAt ? `<div class="small">Rain from about ${time(p.rain.startsAt, p.timezone)}</div>` : ''}
@@ -38,7 +38,7 @@ export async function render(el, { now }) {
       y: { label: null, grid: true, ticks: 3 },
       marks: [
         Plot.lineY(hours, { x: 'd', y: 'temp', stroke: c.temp, strokeWidth: 2, curve: 'monotone-x' }),
-        Plot.tip(hours, Plot.pointerX({ x: 'd', y: 'temp', title: (h) => `${time(h.t, p.timezone)}: ${temp(h.temp)}, rain ${pct(h.chance)}`, fill: c.surface })),
+        Plot.tip(hours, Plot.pointerX({ x: 'd', y: 'temp', title: (h) => `${time(h.t, p.timezone)}: ${temp(h.temp)}, rain ${pct(h.chance)}, humidity ${pct(h.hum)}`, fill: c.surface })),
       ],
     }));
   }

@@ -2,6 +2,14 @@
 
 Each release adds a section at the top. The app shows the one matching the installed version.
 
+## 1.22 · Humidity in the graphs and details
+- Today on the phone: the Next 24 hours graph has a humidity line in its own strip underneath, lined up with the same hours. Tap or drag on either to read an hour. Hour by hour shows each hour's humidity, and Next days gives each day's lowest to highest humidity and its dew point.
+- History on the phone: Humidity is now a Measure, with the same charts, years, usual range and decades as the others. It is stored from 1991, so older years have none. Raw days (CSV) has it too.
+- Today on the web page and the Windows app: humidity and dew point under the temperature, a humidity graph under Rain chance in Next 48 hours, and a humidity row in Hour by hour. Next days has humidity and dew point once the phone has this version.
+- Places on the web page and the Windows app: each place's humidity now.
+- History on the web page and the Windows app: daily humidity against normal, and humidity in Month by month.
+- For today, the lowest to highest covers what is left of the day.
+
 ## 1.21 · The PC works out how sure each hour is
 - In the Windows app, How sure in Hour by hour is now worked out on the PC. It asks every forecast source itself, so the scores no longer wait for the phone's last sync or need a newer version on the phone.
 - It works for every saved place, not only the selected one and places with All sources on. It asks for a place when you open it, and keeps the scores current while the page stays open.
