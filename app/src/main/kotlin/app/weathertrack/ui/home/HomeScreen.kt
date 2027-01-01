@@ -87,6 +87,7 @@ import app.weathertrack.core.learn.Measure
 import app.weathertrack.core.learn.You
 import app.weathertrack.core.tides.Tides
 import app.weathertrack.core.today.DayGraph
+import app.weathertrack.core.today.DayHumidity
 import kotlinx.coroutines.launch
 import java.time.ZoneId
 import kotlin.math.roundToInt
@@ -211,7 +212,8 @@ fun HomeScreen(
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(16.dp)) {
                                 CardTitle("Next 7 days")
-                                forecast.daily.forEach { d -> DayRow(d, bandFor(state.highBands, today, d.date), spreadByDate[d.date]) }
+                                val humidity = remember(forecast.hourly, zone) { DayHumidity.byDate(forecast.hourly, zone) }
+                                forecast.daily.forEach { d -> DayRow(d, bandFor(state.highBands, today, d.date), spreadByDate[d.date], humidity[java.time.LocalDate.parse(d.date)]) }
                             }
                         }
                     }
@@ -599,6 +601,9 @@ private fun HourCell(h: HourPoint, zone: ZoneId) {
                 fontWeight = if (gust >= 40) FontWeight.Bold else FontWeight.Normal,
                 color = if (gust >= 40) Color(0xFFB3261E) else MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            h.humidity?.let {
+                Text("hum ${Format.pct(it)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             RainBar(prob, h.precipitation)
         }
     }
@@ -624,7 +629,7 @@ private fun RainBar(prob: Double, mm: Double?) {
 }
 
 @Composable
-private fun DayRow(d: DayPoint, band: Band?, spread: app.weathertrack.core.accuracy.DaySpread? = null) {
+private fun DayRow(d: DayPoint, band: Band?, spread: app.weathertrack.core.accuracy.DaySpread? = null, humidity: DayHumidity? = null) {
     Column {
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(Format.day(d.date), Modifier.width(64.dp), fontWeight = FontWeight.Medium)
@@ -634,6 +639,15 @@ private fun DayRow(d: DayPoint, band: Band?, spread: app.weathertrack.core.accur
             Text(Format.pct(d.precipitationProbabilityMax), Modifier.width(48.dp))
             Text("UV ${Format.uv(d.uvIndexMax)}", Modifier.width(48.dp))
             Text("${Format.temp(d.temperatureMin)} / ${Format.temp(d.temperatureMax)}")
+        }
+        if (humidity != null) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                Spacer(Modifier.width(64.dp))
+                Text(
+                    "Humidity ${Format.range(humidity.min, humidity.max, Format::pct)}" + (humidity.dewPoint?.let { " · dew point ${Format.temp(it)}" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         val high = d.temperatureMax
         if (band != null && high != null && band.confidence != Confidence.UNKNOWN) {

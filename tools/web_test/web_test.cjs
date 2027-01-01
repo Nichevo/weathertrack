@@ -40,8 +40,8 @@ const phone = {
       id: 1, name: 'Testville', region: 'Test', country: 'Nowhere', lat: 0, lon: 0, timezone: 'UTC', sortOrder: 0, fetchedAt: Date.now(),
       current: { temp: phone.temp, feels: 17, wind: 10, gust: 20, text: 'Clear' },
       // Rain is likely from 3 to 5 hours on, and possible for the hour after.
-      hourly: Array.from({ length: 48 }, (_, i) => ({ t: hour0 + i * H, temp: 15, feels: 14, chance: i === 3 || i === 4 ? 80 : i === 5 ? 40 : 10, mm: 0, code: i === 3 || i === 4 ? 61 : 1, wind: 10, gust: 20, dir: 270, cloud: 30, hum: 70 })),
-      daily: [{ date: iso(0), sunrise: hour0 + 7 * H, sunset: hour0 + 19 * H }],
+      hourly: Array.from({ length: 48 }, (_, i) => ({ t: hour0 + i * H, temp: 15, feels: 14, chance: i === 3 || i === 4 ? 80 : i === 5 ? 40 : 10, mm: 0, code: i === 3 || i === 4 ? 61 : 1, wind: 10, gust: 20, dir: 270, cloud: 30, ...(phone.humid ? { hum: 70, dew: 9 } : {}) })),
+      daily: [{ date: iso(0), sunrise: hour0 + 7 * H, sunset: hour0 + 19 * H, ...(phone.humid ? { humMin: 55, humMax: 91, dew: 9 } : {}) }],
       ...(phone.agree ? { sources: { blend: Array.from({ length: 48 }, (_, i) => ({ t: hour0 + i * H, temp: 15.4, chance: 12, wind: 11, cloud: 35,
         // Rain is for the hour that ends at t: the sources disagree about the hour that starts 3 hours on.
         agree: { temp: [14, 17, 3], rain: i === 4 ? [5, 90, 1] : [5, 10, 4], wind: [9, 12, 4] } })) } } : {}),
@@ -51,11 +51,14 @@ const phone = {
   /** False for a place whose sources aren't saved, or a phone on a version before 1.20. */
   agree: true,
   generatedAt: Date.now(),
+  /** False for a forecast without humidity. */
+  humid: true,
   /** False for a phone on a version before the explainers. */
   extras: true,
 };
 const files = {
-  'data/observed_day/all.csv.gz': gz([['place_id', 'date', 'temperature_max', 'temperature_min', 'precipitation_sum'], ...[1, 2, 3, 4, 5].map((n) => [1, iso(-n), 20 + n, 10, n % 2])]),
+  'data/observed_day/all.csv.gz': gz([['place_id', 'date', 'temperature_max', 'temperature_min', 'temperature_mean', 'precipitation_sum', 'sunshine_duration', 'wind_gusts_max'], ...[1, 2, 3, 4, 5].map((n) => [1, iso(-n), 20 + n, 10, 15, n % 2, 3600, 40])]),
+  'data/climate_day/all.csv.gz': gz([['place_id', 'date', 'relative_humidity_mean', 'dew_point_mean'], ...[1, 2, 3, 4, 5].map((n) => [1, iso(-n), 80 + n, 12]), [1, '2000-06-01', 70, 8]]),
   'data/forecast_hour/d1.csv.gz': gz([['place_id', 'issued_at', 'valid_time', 'temperature'], [1, hour0, hour0 + H, 15.5], [1, hour0, hour0 + 2 * H, 16.5]]),
   'data/forecast_hour/d2.csv.gz': gz([['place_id', 'issued_at', 'valid_time', 'temperature'], [1, hour0 + H, hour0 + 2 * H, 17]]),
   'summary/forecast_day_by_lead.csv.gz': gz([['place_id', 'date', 'lead_days', 'issued_at', 'weather_code', 'temperature_max', 'temperature_min', 'precipitation_sum', 'precipitation_probability_max', 'wind_gusts_max', 'uv_index_max'],
@@ -73,7 +76,8 @@ const part = (p) => ({ path: p, rows: 2, fp: p, bytes: files[p].length, at: Date
 const manifest = () => ({
   version: 1, generatedAt: Date.now(), complete: true,
   tables: {
-    observed_day: { grain: 'all', columns: [col('place_id', 'INTEGER'), col('date', 'TEXT'), col('temperature_max', 'REAL'), col('temperature_min', 'REAL'), col('precipitation_sum', 'REAL')], parts: { all: part('data/observed_day/all.csv.gz') } },
+    observed_day: { grain: 'all', columns: [col('place_id', 'INTEGER'), col('date', 'TEXT'), col('temperature_max', 'REAL'), col('temperature_min', 'REAL'), col('temperature_mean', 'REAL'), col('precipitation_sum', 'REAL'), col('sunshine_duration', 'REAL'), col('wind_gusts_max', 'REAL')], parts: { all: part('data/observed_day/all.csv.gz') } },
+    climate_day: { grain: 'all', columns: [col('place_id', 'INTEGER'), col('date', 'TEXT'), col('relative_humidity_mean', 'REAL'), col('dew_point_mean', 'REAL')], parts: { all: part('data/climate_day/all.csv.gz') } },
     forecast_hour: { grain: 'day', columns: [col('pull_id', 'INTEGER'), col('place_id', 'INTEGER'), col('issued_at', 'INTEGER'), col('valid_time', 'INTEGER'), col('temperature', 'REAL')], parts: { [iso(-1)]: part('data/forecast_hour/d1.csv.gz'), [iso(0)]: part('data/forecast_hour/d2.csv.gz') } },
   },
   summaries: Object.fromEntries(['forecast_day_by_lead', 'rain_reliability', 'hourly_error_by_lead'].map((n) => [n, part(`summary/${n}.csv.gz`)])),
@@ -325,6 +329,25 @@ const hasSignIn = (page) => page.evaluate(() => !!localStorage.getItem('wt.refre
     await shot(page, 'hours', box);
   });
 
+  await check('humidity is on the graph, in the details and on each place', async () => {
+    assert.ok((await page.locator('.hero').first().innerText()).includes('Humidity 70% · dew point 9°'));
+    await page.locator('#humChart svg').first().waitFor();
+    assert.ok((await page.locator('#hours').innerText()).includes('Humidity, %'));
+    assert.ok((await page.locator('#days').innerText()).includes('55–91%'));
+    await page.locator('nav a', { hasText: 'Places' }).click();
+    await page.locator('.hero', { hasText: 'Humidity 70%' }).waitFor();
+    await page.locator('nav a', { hasText: 'Today' }).click();
+    await today();
+    phone.humid = false;
+    await page.reload();
+    await today();
+    assert.equal(await page.locator('#humChart').count(), 0);
+    assert.ok(!(await page.locator('.hero').first().innerText()).includes('Humidity') && !(await page.locator('#days').innerText()).includes('Humidity'));
+    phone.humid = true;
+    await page.reload();
+    await today();
+  });
+
   await check('a place without saved sources shows the hours alone', async () => {
     phone.agree = false;
     await page.reload();
@@ -396,6 +419,13 @@ const hasSignIn = (page) => page.evaluate(() => !!localStorage.getItem('wt.refre
     await page.locator('#leadChart svg, #leadChart figure').first().waitFor({ timeout: 60_000 });
     await page.locator('#relChart svg, #relChart figure').first().waitFor();
     await page.locator('#monthChart svg, #monthChart figure').first().waitFor();
+  });
+
+  await check('History shows humidity, in its graph and month by month', async () => {
+    await page.goto(url + `#history?year=${iso(-1).slice(0, 4)}`);
+    await page.locator('#humBand svg').first().waitFor({ timeout: 60_000 });
+    await page.locator('#months th', { hasText: 'Humidity' }).waitFor();
+    assert.match(await page.locator('#months').innerText(), /8\d%/);
   });
 
   await check('whole-number totals reach the page as numbers', async () => {

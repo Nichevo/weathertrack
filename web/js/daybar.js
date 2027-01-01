@@ -170,7 +170,7 @@ function html(p, { hours, from, to }, width) {
 
 function tipText(p, h, t) {
   const zone = p.timezone;
-  return `<b>${dayTime(t, zone)}</b> ${esc(WORDS[h.code] || '')}<br>${temp(h.temp)}, feels ${temp(h.feels)}<br>Rain ${pct(h.chance)}, ${mm(h.mm)}<br>Wind ${kmh(h.wind)}, gusts ${kmh(h.gust)}`;
+  return `<b>${dayTime(t, zone)}</b> ${esc(WORDS[h.code] || '')}<br>${temp(h.temp)}, feels ${temp(h.feels)}<br>Rain ${pct(h.chance)}, ${mm(h.mm)}<br>Wind ${kmh(h.wind)}, gusts ${kmh(h.gust)}${h.hum != null ? `<br>Humidity ${pct(h.hum)}` : ''}`;
 }
 
 /** Draws [p]'s bar into [el], and keeps it to the width and the time while it shows. */

@@ -1,5 +1,5 @@
 // Today: the phone's Home screen, bigger. Everything here comes from now.json, plus live radar.
-import { esc, temp, pct, mm, kmh, time, dayTime, dateLabel, today as todayAt, ago, hour } from '../format.js';
+import { esc, temp, pct, mm, kmh, time, dayTime, dateLabel, today as todayAt, ago, hour, hourNow } from '../format.js';
 import { draw, base, legend } from '../charts.js';
 import { placePicker } from '../app.js';
 import { dayBarKey, drawDayBar, hasDayBar } from '../daybar.js';
@@ -30,6 +30,7 @@ export async function render(el, { now, place: p, isCurrent }) {
   const alerts = p.alerts || [];
   const day0 = (p.daily || []).find((d) => d.date === todayAt(zone));
   const chips = explainChips(now, p);
+  const air = hourNow(p, nowS);
 
   el.innerHTML = `
     <div class="row spread" style="margin-bottom:12px">
@@ -45,6 +46,7 @@ export async function render(el, { now, place: p, isCurrent }) {
           <div>
             <div><b>${esc(cur.text || '')}</b></div>
             <div class="muted small">Feels ${temp(cur.feels)} · wind ${kmh(cur.wind)}, gusts ${kmh(cur.gust)}</div>
+            ${air?.hum != null ? `<div class="muted small">Humidity ${pct(air.hum)}${air.dew != null ? ` · dew point ${temp(air.dew)}` : ''}</div>` : ''}
             ${day0 ? `<div class="muted small">Today ${temp(day0.max)} / ${temp(day0.min)} · UV ${day0.uv != null ? Math.round(day0.uv) : '–'}</div>` : ''}
           </div>
         </div>
@@ -72,6 +74,7 @@ export async function render(el, { now, place: p, isCurrent }) {
         <div class="chart" id="tempChart"></div>
         ${legend([{ label: 'Rain chance', color: 'var(--series-1)', kind: 'box' }])}
         <div class="chart" id="rainChart"></div>
+        ${(p.hourly || []).some((h) => h.hum != null) ? `${legend([{ label: 'Humidity', color: 'var(--series-3)' }])}<div class="chart" id="humChart"></div>` : ''}
         ${p.quarter?.some((q) => q.mm > 0) ? `<h3 style="margin-top:10px">Rain nowcast, 15-minute steps</h3><div class="chart" id="quarterChart"></div>` : ''}
       </div>
       <div class="card span-4" id="sure"></div>
@@ -128,7 +131,7 @@ function hourCharts(p, zone, nowS) {
   if (!hours.length) return;
   const nowD = new Date(nowS * 1000);
   const x = { type: 'time', label: null, domain: [hours[0].d, new Date(hours.at(-1).t * 1000 + 3600e3)] };
-  const tip = (h) => `${dayTime(h.t, zone)}\n${temp(h.temp)}, feels ${temp(h.feels)}\nRain ${pct(h.chance)}, ${mm(h.mm)}\nWind ${kmh(h.wind)}, gusts ${kmh(h.gust)}\nCloud ${pct(h.cloud)} · humidity ${pct(h.hum)}${h.uv != null ? ` · UV ${h.uv.toFixed(0)}` : ''}`;
+  const tip = (h) => `${dayTime(h.t, zone)}\n${temp(h.temp)}, feels ${temp(h.feels)}\nRain ${pct(h.chance)}, ${mm(h.mm)}\nWind ${kmh(h.wind)}, gusts ${kmh(h.gust)}\nCloud ${pct(h.cloud)} · humidity ${pct(h.hum)}${h.dew != null ? `, dew point ${temp(h.dew)}` : ''}${h.uv != null ? ` · UV ${h.uv.toFixed(0)}` : ''}`;
   draw(document.getElementById('tempChart'), (Plot, width, c) => Plot.plot({
     ...base(width, 200, c), x, y: { grid: true, label: '°C', nice: true },
     marks: [
@@ -149,6 +152,19 @@ function hourCharts(p, zone, nowS) {
       Plot.tip(hours, Plot.pointerX({ x: (h) => new Date(h.t * 1000 + 1800e3), y: (h) => h.chance ?? 0, title: tip, fill: c.surface })),
     ],
   }));
+  const humEl = document.getElementById('humChart');
+  if (humEl) {
+    draw(humEl, (Plot, width, c) => Plot.plot({
+      ...base(width, 130, c), x, y: { grid: true, label: '%', domain: [0, 100], ticks: [0, 50, 100] },
+      marks: [
+        Plot.ruleX([nowD], { stroke: c.muted, strokeDasharray: '2,3' }),
+        Plot.lineY(hours, { x: 'd', y: 'hum', stroke: c.s[2], strokeWidth: 2, curve: 'monotone-x' }),
+        Plot.ruleX(hours, Plot.pointerX({ x: 'd', stroke: c.muted, strokeOpacity: 0.5 })),
+        Plot.dot(hours, Plot.pointerX({ x: 'd', y: 'hum', fill: c.s[2], r: 4, stroke: c.surface, strokeWidth: 2 })),
+        Plot.tip(hours, Plot.pointerX({ x: 'd', y: 'hum', title: tip, fill: c.surface })),
+      ],
+    }));
+  }
   const q = (p.quarter || []).map((s) => ({ ...s, d: new Date(s.t * 1000) }));
   const qEl = document.getElementById('quarterChart');
   if (qEl && q.length) {
@@ -221,12 +237,15 @@ function gardenCard(p) {
 function daysTable(p) {
   const days = p.daily || [];
   const spread = Object.fromEntries((p.spread || []).map((s) => [s.date, s]));
+  // A phone on a version before 1.22 doesn't send the days' humidity.
+  const humid = days.some((d) => d.humMax != null);
   return `<table>
-    <tr><th>Day</th><th>Weather</th><th class="num">High</th><th class="num">Low</th><th class="num">Rain</th><th class="num">Chance</th><th class="num">Gusts</th><th class="num">UV</th><th>Models</th></tr>
+    <tr><th>Day</th><th>Weather</th><th class="num">High</th><th class="num">Low</th><th class="num">Rain</th><th class="num">Chance</th><th class="num">Gusts</th><th class="num">UV</th>${humid ? '<th class="num">Humidity</th><th class="num">Dew point</th>' : ''}<th>Models</th></tr>
     ${days.map((d) => {
       const s = spread[d.date];
       return `<tr><td>${dateLabel(d.date)}</td><td>${esc(d.text)}</td><td class="num">${temp(d.max)}</td><td class="num">${temp(d.min)}</td>
         <td class="num">${mm(d.mm)}</td><td class="num">${pct(d.chance)}</td><td class="num">${kmh(d.gust)}</td><td class="num">${d.uv != null ? Math.round(d.uv) : '–'}</td>
+        ${humid ? `<td class="num">${d.humMax != null ? `${Math.round(d.humMin)}–${pct(d.humMax)}` : '–'}</td><td class="num">${temp(d.dew)}</td>` : ''}
         <td class="small muted">${s && s.models > 1 ? `${temp(s.highMin)}–${temp(s.highMax)}${s.disagree ? ' ⚑' : ''}` : ''}</td></tr>`;
     }).join('')}</table>`;
 }

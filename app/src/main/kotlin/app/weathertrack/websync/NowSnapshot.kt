@@ -21,6 +21,7 @@ import app.weathertrack.core.learn.Measure
 import app.weathertrack.core.learn.You
 import app.weathertrack.core.sources.Sources
 import app.weathertrack.core.today.HistoryNote
+import app.weathertrack.core.today.DayHumidity
 import app.weathertrack.core.today.TodayExtras
 import app.weathertrack.core.util.runCatchingCancellable
 import app.weathertrack.core.walk.WalkPlanner
@@ -154,12 +155,14 @@ object NowSnapshot {
                     addJsonObject { put("t", q.time); num("mm", q.precipitation) }
                 }
             }
+            val humidity = DayHumidity.byDate(f.hourly, zone)
             putJsonArray("daily") {
                 f.daily.forEach { d ->
                     addJsonObject {
                         put("date", d.date); d.weatherCode?.let { put("code", it) }; put("text", WeatherCodes.describe(d.weatherCode))
                         num("max", d.temperatureMax); num("min", d.temperatureMin); num("mm", d.precipitationSum)
                         num("chance", d.precipitationProbabilityMax); num("gust", d.windGustsMax); num("uv", d.uvIndexMax)
+                        humidity[LocalDate.parse(d.date)]?.let { num("humMin", it.min); num("humMax", it.max); num("dew", it.dewPoint) }
                         d.sunrise?.let { put("sunrise", it) }; d.sunset?.let { put("sunset", it) }
                     }
                 }

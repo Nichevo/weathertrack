@@ -94,9 +94,10 @@ class HistoryRepository(
             it.toObs()
         }
 
-    /** Every stored day for a place. */
-    suspend fun all(placeId: Long): List<DailyObs> = dao.all(placeId).map {
-        it.toObs()
+    /** Every stored day for a place, with the humidity that the Home view's daily climate has for it (from 1991). */
+    suspend fun all(placeId: Long): List<DailyObs> {
+        val humidity = db.climateDayDao().humidity(placeId).associate { it.date to it.humidity }
+        return dao.all(placeId).map { it.toObs().copy(humidityMean = humidity[it.date]) }
     }
 
     private fun app.weathertrack.data.db.ObservedDayEntity.toObs() = DailyObs(

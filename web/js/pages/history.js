@@ -1,6 +1,6 @@
 // History: year-on-year, build-up charts and climate since 1940, from the phone's observed_day table
-// (Open-Meteo's archive, back to 1940 for every saved place). Worked out here with DuckDB.
-import { esc, temp1, mm, dateLabel, today as todayAt } from '../format.js';
+// (Open-Meteo's archive, back to 1940 for every saved place), and humidity from climate_day (back to 1991). Worked out here with DuckDB.
+import { esc, temp1, pct, mm, dateLabel, today as todayAt } from '../format.js';
 import { draw, base, legend } from '../charts.js';
 import { placePicker, cardError } from '../app.js';
 import { loadTable, q } from '../db.js';
@@ -19,6 +19,7 @@ export async function render(el, { now, place: p, isCurrent }) {
     <div class="grid">
       <div class="card span-6"><h2>Rain so far this year</h2><div id="rainLegend"></div><div class="chart" id="rainBuild"></div></div>
       <div class="card span-6"><h2>Daily temperature against normal</h2><div id="tempLegend"></div><div class="chart" id="tempBand"></div></div>
+      <div class="card span-12"><h2>Daily humidity against normal</h2><div id="humLegend"></div><div class="chart" id="humBand"><p class="muted small">Loading…</p></div></div>
       <div class="card span-8"><h2>Month by month</h2><div class="scroll" id="months"></div></div>
       <div class="card span-4"><h2>Records</h2><div id="records"></div></div>
       <div class="card span-12"><h2>Climate since 1940</h2><div id="climLegend"></div><div class="chart" id="annualTemp"></div><div class="chart" id="annualRain"></div></div>
@@ -40,7 +41,8 @@ export async function render(el, { now, place: p, isCurrent }) {
               FROM observed_day WHERE place_id = ${id})`;
   rainBuild(el, d, year);
   tempBand(el, d, year);
-  months(el, d, year);
+  const humid = humidity(el, id, year);
+  months(el, d, year, humid);
   records(el, d, year);
   annual(el, d);
 }
@@ -95,7 +97,44 @@ async function tempBand(el, d, year) {
   } catch (e) { cardError(el.querySelector('#tempBand'), e); }
 }
 
-async function months(el, d, year) {
+/** Draws the year's humidity against normal. Gives each month's average, this year and normal, for the table. */
+async function humidity(el, id, year) {
+  const box = el.querySelector('#humBand');
+  try {
+    await loadTable('climate_day');
+    const d = `(SELECT CAST(date AS DATE) AS day, CAST(substr(date,1,4) AS INT) AS y, dayofyear(CAST(date AS DATE)) AS doy, relative_humidity_mean AS hum, dew_point_mean AS dew
+      FROM climate_day WHERE place_id = ${id} AND relative_humidity_mean IS NOT NULL)`;
+    const line = await q(`SELECT doy, hum, dew FROM ${d} WHERE y = ${year} ORDER BY doy`);
+    const band = await q(`SELECT doy, quantile_cont(h, 0.1) AS lo, median(h) AS mid, quantile_cont(h, 0.9) AS hi
+      FROM (SELECT y, doy, AVG(hum) OVER (PARTITION BY y ORDER BY doy ROWS BETWEEN 3 PRECEDING AND 3 FOLLOWING) AS h FROM ${d})
+      WHERE y BETWEEN 1991 AND 2020 AND doy <= 365 GROUP BY doy ORDER BY doy`);
+    if (!box.isConnected) return null;
+    if (!line.length) {
+      box.innerHTML = `<p class="muted small">No humidity stored for ${year} here. It starts in 1991, and the phone downloads it in the background.</p>`;
+    } else {
+      const ref = (doy) => new Date(Date.UTC(2001, 0, doy));
+      el.querySelector('#humLegend').innerHTML = legend([
+        { label: `${year} daily mean`, color: 'var(--series-3)' },
+        ...(band.length ? [{ label: 'Normal (7-day smoothed), 8 in 10 years in the band', color: 'var(--text-secondary)', kind: 'dash' }] : []),
+      ]);
+      const pts = line.map((r) => ({ ...r, d: ref(r.doy) }));
+      const bandPts = band.map((r) => ({ ...r, d: ref(r.doy) }));
+      draw(box, (Plot, width, c) => Plot.plot({
+        ...base(width, 260, c), x: { type: 'utc', label: null, tickFormat: '%b' }, y: { grid: true, label: '%' },
+        marks: [
+          Plot.areaY(bandPts, { x: 'd', y1: 'lo', y2: 'hi', fill: c.muted, fillOpacity: 0.15 }),
+          Plot.lineY(bandPts, { x: 'd', y: 'mid', stroke: c.muted, strokeDasharray: '4,3', strokeWidth: 1.5 }),
+          Plot.lineY(pts, { x: 'd', y: 'hum', stroke: c.s[2], strokeWidth: 1.5 }),
+          Plot.tip(pts, Plot.pointerX({ x: 'd', y: 'hum', title: (r) => `${dateLabel(r.d.toISOString().slice(0, 10), { day: 'numeric', month: 'short' })} ${year}: humidity ${pct(r.hum)}, dew point ${temp1(r.dew)}`, fill: c.surface })),
+        ],
+      }));
+    }
+    const rows = await q(`SELECT month(day) AS mo, AVG(CASE WHEN y = ${year} THEN hum END) AS hum, AVG(CASE WHEN y BETWEEN 1991 AND 2020 THEN hum END) AS norm FROM ${d} GROUP BY mo`);
+    return new Map(rows.map((r) => [r.mo, r]));
+  } catch (e) { if (box.isConnected) cardError(box, e); return null; }
+}
+
+async function months(el, d, year, humid) {
   try {
     const rows = await q(`
       WITH m AS (SELECT y, month(day) AS mo, SUM(precipitation_sum) AS rain, AVG(temperature_mean) AS t, AVG(temperature_max) AS tmax,
@@ -108,14 +147,17 @@ async function months(el, d, year) {
         MAX(CASE WHEN y = ${year} THEN sun END) AS sun, AVG(CASE WHEN y BETWEEN 1991 AND 2020 THEN sun END) AS sun_norm,
         MAX(CASE WHEN y = ${year} THEN days END) AS days
       FROM m GROUP BY mo ORDER BY mo`);
+    const hum = (await humid) || new Map(); // empty when there is none stored
     const diff = (a, b, f) => (a == null || b == null ? '' : `<span class="muted small"> (${a - b >= 0 ? '+' : ''}${f(a - b)})</span>`);
     el.querySelector('#months').innerHTML = `<table>
       <tr><th>Month</th><th class="num">Rain ${year}</th><th class="num">${year - 1}</th><th class="num">Normal</th>
-        <th class="num">Mean ${year}</th><th class="num">${year - 1}</th><th class="num">Normal</th><th class="num">Sun ${year}</th><th class="num">Normal</th></tr>
+        <th class="num">Mean ${year}</th><th class="num">${year - 1}</th><th class="num">Normal</th><th class="num">Sun ${year}</th><th class="num">Normal</th>
+        ${hum.size ? `<th class="num">Humidity ${year}</th><th class="num">Normal</th>` : ''}</tr>
       ${rows.map((r) => `<tr><td>${MONTHS[r.mo - 1]}${r.days && r.days < 28 ? ` <span class="muted small">(${r.days} days)</span>` : ''}</td>
         <td class="num">${mm(r.rain)}</td><td class="num">${mm(r.rain_prev)}</td><td class="num muted">${mm(r.rain_norm)}</td>
         <td class="num">${temp1(r.t)}${diff(r.t, r.t_norm, (v) => v.toFixed(1))}</td><td class="num">${temp1(r.t_prev)}</td><td class="num muted">${temp1(r.t_norm)}</td>
-        <td class="num">${r.sun != null ? Math.round(r.sun) + ' h' : '–'}</td><td class="num muted">${r.sun_norm != null ? Math.round(r.sun_norm) + ' h' : '–'}</td></tr>`).join('')}
+        <td class="num">${r.sun != null ? Math.round(r.sun) + ' h' : '–'}</td><td class="num muted">${r.sun_norm != null ? Math.round(r.sun_norm) + ' h' : '–'}</td>
+        ${hum.size ? `<td class="num">${pct(hum.get(r.mo)?.hum)}</td><td class="num muted">${pct(hum.get(r.mo)?.norm)}</td>` : ''}</tr>`).join('')}
     </table>`;
   } catch (e) { cardError(el.querySelector('#months'), e); }
 }
